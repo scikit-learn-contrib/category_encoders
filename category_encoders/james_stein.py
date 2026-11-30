@@ -322,18 +322,20 @@ class JamesSteinEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         # Calculate global statistics
         prior = y.mean()
         global_count = len(y)
-        global_var = y.var()
 
         for switch in self.ordinal_encoder.category_mapping:
             col = switch.get('col')
             values = switch.get('mapping')
 
-            # Calculate sum and count of the target for each unique value in the feature col
-            stats = y.groupby(X[col]).agg(['mean', 'var'])
+            # Calculate mean, variance and count of the target for each unique value
+            # in the feature col
+            stats = y.groupby(X[col]).agg(['mean', 'var', 'count'])
 
-            i_var = stats['var'].fillna(
-                0
-            )  # When we do not have more than 1 sample, assume 0 variance
+            # Squared standard error of each category mean, SE^2 = var(y)/count(y),
+            # which penalizes small observation counts.
+            i_var = stats['var'] / stats['count']
+            # Variance across the category means (the between-group variance).
+            global_var = stats['mean'].var()
             unique_cnt = len(X[col].unique())
 
             # See: Parametric Empirical Bayes Inference: Theory and Applications (Morris, 1983)
