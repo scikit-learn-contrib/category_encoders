@@ -215,9 +215,11 @@ class TestJamesSteinHardening(TestCase):
         """Default-model (independent) estimates match captured golden values.
 
         Locks _train_independent: the smoothing = i_var / (global_var + i_var)
-        * (unique_cnt - 3) / (unique_cnt - 1) shrinkage formula; mutants of
-        the operators and counts in that block shift the estimates away from
-        these values.
+        * (unique_cnt - 3) / (unique_cnt - 1) shrinkage formula, where i_var is
+        the squared standard error var/count of each category mean and
+        global_var is the between-group variance of the category means;
+        mutants of the operators and counts in that block shift the estimates
+        away from these values.
         """
         X = pd.DataFrame({'cat': ['a', 'b', 'c', 'd', 'e'] * 4})
         y = pd.Series(
@@ -225,8 +227,56 @@ class TestJamesSteinHardening(TestCase):
              2.0, 1.0, 0.5, 1.0, 2.5, 3.0, 3.5, 2.0, 1.5, 2.5]
         )
         out = encoders.JamesSteinEncoder(model='independent').fit_transform(X, y)
-        expected = [1.89727955, 1.82409012, 1.48981647, 2.16617911, 2.6040536]
+        expected = [1.89712389, 1.82377049, 1.48892405, 2.16659233, 2.60429936]
         np.testing.assert_allclose(out['cat'], np.tile(expected, 4), atol=1e-6)
+
+    def test_independent_model_shrinks_by_sample_size(self):
+        """Shrinkage must depend on the observation count via SE^2 = var/count.
+
+        Two categories share the same within-group variance, but one has many
+        more observations. The well-estimated large category must stay at its
+        own mean while the small category is pulled toward the prior; the
+        estimates must equal a direct implementation of the documented
+        independent model (chris-said.io / Morris 1983).
+        """
+        rng = np.random.RandomState(42)
+        rows, ys = [], []
+        for _ in range(10000):
+            rows.append('big')
+            ys.append(3.0 + rng.normal(0.0, 1.0))
+        for _ in range(5):
+            rows.append('small')
+            ys.append(3.0 + rng.normal(0.0, 1.0))
+        for cat, mu in [('f1', 0.0), ('f2', 0.0), ('f3', 0.0)]:
+            for _ in range(500):
+                rows.append(cat)
+                ys.append(mu + rng.normal(0.0, 1.0))
+        X = pd.DataFrame({'cat': rows})
+        y = pd.Series(ys, dtype=float)
+        prior = y.mean()
+
+        out = encoders.JamesSteinEncoder(cols=['cat'], model='independent').fit_transform(X, y)
+
+        big_mask = X['cat'] == 'big'
+        small_mask = X['cat'] == 'small'
+        big_pull = abs(out.loc[big_mask, 'cat'].iloc[0] - y[big_mask].mean())
+        small_pull = abs(out.loc[small_mask, 'cat'].iloc[0] - y[small_mask].mean())
+        # The large category is estimated with SE^2 ~ 1e-4: essentially no shrinkage.
+        np.testing.assert_allclose(out.loc[big_mask, 'cat'].iloc[0], y[big_mask].mean(), atol=1e-2)
+        # The small category must be pulled toward the prior at least as much.
+        self.assertGreaterEqual(small_pull, big_pull)
+
+        # Match a direct implementation of the documented independent model:
+        # B_i = (s_i^2 / n_i) / (Var(means) + s_i^2 / n_i) * (k - 3) / (k - 1).
+        stats = y.groupby(X['cat']).agg(['mean', 'var', 'count'])
+        se2 = stats['var'] / stats['count']
+        between = stats['mean'].var()
+        k = X['cat'].nunique()
+        B = (se2 / (between + se2)) * (k - 3) / (k - 1)
+        reference = (1 - B) * stats['mean'] + B * prior
+        np.testing.assert_allclose(
+            out['cat'], X['cat'].map(reference).to_numpy(), atol=1e-10
+        )
 
     def test_pooled_model_golden_values(self):
         """Pooled-variance model estimates match captured golden values.
