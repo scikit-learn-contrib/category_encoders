@@ -1,6 +1,11 @@
 v.2.13.0
 ========
 
+* Fix: ``SummaryEncoder.transform`` accepts arraylike input after a DataFrame
+  fit and re-attaches the fitted column names and dtypes, like the other
+  encoders (GH #406). It previously raised ``ValueError`` because the encoded
+  columns could not be found (#578).
+
 * Fix: ``OrdinalEncoder`` and the supervised encoders that build on it accept
   integer category labels beyond float64 precision (such as ``2**60 + 1`` and
   ``2**60 + 2``). Adding the missing-value sentinel to the fitted mapping
