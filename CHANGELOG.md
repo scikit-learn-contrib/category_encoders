@@ -1,6 +1,10 @@
 v.2.13.0
 ========
 
+* Fix: `CatBoostEncoder` now applies `handle_unknown` when unseen labels
+  have a different type from fitted categories, instead of trying to cast them
+  to the fitted dtype first. Missing values retain their separate policy (#587).
+
 * Fix: ``MEstimateEncoder``, ``QuantileEncoder`` and ``SummaryEncoder`` reject
   negative, non-finite and non-numeric ``m`` values during fitting instead of
   producing invalid smoothed encodings or failing during arithmetic.
