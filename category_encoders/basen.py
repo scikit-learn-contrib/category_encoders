@@ -192,8 +192,10 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                 data=np.array([self.col_transform(x, digits) for x in range(1, len(values) + 1)]),
             )
 
+            # pass the fitted ordinal mapping: `values` may be a plain array here
+            # after the indicator code was appended, and has no category labels
             X_unique = util.finalize_encoding_mapping(
-                X_unique, values, self.handle_unknown, self.handle_missing, 0
+                X_unique, switch.get('mapping'), self.handle_unknown, self.handle_missing, 0
             )
 
             mappings_out.append({'col': col, 'mapping': X_unique})

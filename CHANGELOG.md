@@ -1,6 +1,12 @@
 Unreleased
 ==========
 
+* Fix: ``BaseNEncoder``, ``BinaryEncoder`` and ``GrayEncoder`` accept
+  ``handle_unknown='indicator'`` together with ``handle_missing='return_nan'``.
+  ``fit`` raised ``AttributeError: 'numpy.ndarray' object has no attribute
+  'loc'`` for this combination; unknown labels now get their own code and
+  missing values encode as nan.
+
 * Fix: ``BaseEncoder._fit_min_group_lumping`` no longer folds missing values
   into the ``min_group_size`` leftovers group under default
   ``combine_min_nan_groups=True`` when ``handle_missing`` is ``'return_nan'``,
