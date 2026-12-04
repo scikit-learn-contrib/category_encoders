@@ -1,6 +1,12 @@
 v.2.13.0
 ========
 
+* Fix: ``BaseNEncoder``, ``BinaryEncoder`` and ``GrayEncoder`` accept
+  ``handle_unknown='indicator'`` together with ``handle_missing='return_nan'``.
+  ``fit`` raised ``AttributeError: 'numpy.ndarray' object has no attribute
+  'loc'`` for this combination; unknown labels now get their own code and
+  missing values encode as nan.
+
 * Fix: ``OrdinalEncoder`` and the supervised encoders that build on it accept
   integer category labels beyond float64 precision (such as ``2**60 + 1`` and
   ``2**60 + 2``). Adding the missing-value sentinel to the fitted mapping
