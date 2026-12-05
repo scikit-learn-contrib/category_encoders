@@ -1,6 +1,11 @@
 v.2.13.0
 ========
 
+* Fix: ``RankHotEncoder.inverse_transform`` accepts arraylike input, such as the
+  ndarray returned with ``return_df=False``, taking the fitted output names like
+  the ordinal, one-hot and BaseN encoders. It raised ``TypeError: copy() got an
+  unexpected keyword argument 'deep'``.
+
 * Fix: ``OrdinalEncoder`` and the supervised encoders that build on it accept
   integer category labels beyond float64 precision (such as ``2**60 + 1`` and
   ``2**60 + 2``). Adding the missing-value sentinel to the fitted mapping
