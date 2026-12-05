@@ -50,7 +50,7 @@ class MEstimateEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         standard deviation (spread or "width") of the normal distribution.
     m: float
         this is the "m" in the m-probability estimate. Higher value of m results into stronger
-        shrinking. M is non-negative.
+        shrinking. M must be finite and non-negative.
 
     min_group_size: int or float, optional
         minimum group size needed for a category to be encoded as its own
@@ -163,6 +163,9 @@ class MEstimateEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         self.m = m
 
     def _fit(self, X, y, **kwargs):
+        if not isinstance(self.m, util.NUMERIC_SCALARS) or not 0 <= self.m < float('inf'):
+            raise ValueError('m must be a finite non-negative number')
+
         self.ordinal_encoder = OrdinalEncoder(
             verbose=self.verbose, cols=self.cols, handle_unknown='value', handle_missing='value'
         )

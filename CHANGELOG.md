@@ -1,6 +1,10 @@
 v.2.13.0
 ========
 
+* Fix: ``MEstimateEncoder``, ``QuantileEncoder`` and ``SummaryEncoder`` reject
+  negative, non-finite and non-numeric ``m`` values during fitting instead of
+  producing invalid smoothed encodings or failing during arithmetic.
+
 * Fix: ``OrdinalEncoder`` and the supervised encoders that build on it accept
   integer category labels beyond float64 precision (such as ``2**60 + 1`` and
   ``2**60 + 2``). Adding the missing-value sentinel to the fitted mapping
