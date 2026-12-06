@@ -1,6 +1,10 @@
 v.2.13.0
 ========
 
+* Fix: ``MEstimateEncoder``, ``QuantileEncoder`` and ``SummaryEncoder`` reject
+  negative, non-finite and non-numeric ``m`` values during fitting instead of
+  producing invalid smoothed encodings or failing during arithmetic.
+
 * Fix: ``SummaryEncoder.transform`` accepts arraylike input after a DataFrame
   fit and re-attaches the fitted column names and dtypes, like the other
   encoders (GH #406). It previously raised ``ValueError`` because the encoded
