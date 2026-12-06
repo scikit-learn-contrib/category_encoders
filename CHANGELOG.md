@@ -1,11 +1,10 @@
 v.2.13.0
 ========
 
-* Fix: the ``independent`` model of ``JamesSteinEncoder`` now uses the squared
-  standard error of each category mean (variance divided by the observation
-  count) and the between-group variance of the category means, as described in
-  its docstring. Previously the shrinkage did not depend on the observation
-  count, so large categories could be shrunk harder than small ones (#584).
+* Fix: ``SummaryEncoder.transform`` accepts arraylike input after a DataFrame
+  fit and re-attaches the fitted column names and dtypes, like the other
+  encoders (GH #406). It previously raised ``ValueError`` because the encoded
+  columns could not be found (#578).
 
 * Fix: ``OrdinalEncoder`` and the supervised encoders that build on it accept
   integer category labels beyond float64 precision (such as ``2**60 + 1`` and
@@ -19,6 +18,10 @@ v.2.13.0
   contain ``pd.NA``. It raised ``TypeError: float() argument must be a string or
   a real number, not 'NAType'`` in ``fit``; the other encoders already handled
   these columns.
+
+* Fix: ``LeaveOneOutEncoder`` preserves boolean, large integer and datetime category
+  labels when constructing its fitted statistics, avoiding lossy float conversion
+  and incompatible dtype promotion while adding the missing-value key.
 
 * Fix: ``HashingEncoder`` supports available OpenSSL algorithms without a named
   hashlib constructor, such as ``sm3`` and ``ripemd160``.
@@ -131,6 +134,12 @@ v.2.13.0
 
 * Fix: ``PolynomialWrapper.fit`` and ``NestedCVWrapper.fit`` return the fitted
   wrapper, allowing standard scikit-learn-style chained fitting and inference (#564).
+
+* Fix: the ``independent`` model of ``JamesSteinEncoder`` now uses the squared
+  standard error of each category mean (variance divided by the observation
+  count) and the between-group variance of the category means, as described in
+  its docstring. Previously the shrinkage did not depend on the observation
+  count, so large categories could be shrunk harder than small ones (#584).
 
 v.2.11.2
 ========
