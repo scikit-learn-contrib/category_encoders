@@ -5,14 +5,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>category_encoders.quantile_encoder &mdash; Category Encoders 2.11.2 documentation</title>
+  <title>category_encoders.quantile_encoder &mdash; Category Encoders 2.13.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../../_static/css/theme.css?v=9edc463e" />
 
   
       <script src="../../_static/jquery.js?v=5d32c60e"></script>
       <script src="../../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../../_static/documentation_options.js?v=85c74e1c"></script>
+      <script src="../../_static/documentation_options.js?v=f5edd4dd"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/js/theme.js"></script>
@@ -106,7 +106,7 @@
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">sklearn.base</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseEstimator</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sklearn.base</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseEstimator</span><span class="p">,</span> <span class="n">TransformerMixin</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">sklearn.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">NotFittedError</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">category_encoders.utils</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">util</span>
@@ -131,7 +131,7 @@
 <span class="sd">        float indicating statistical quantile. ´0.5´ for median.</span>
 <span class="sd">    m: float</span>
 <span class="sd">        this is the “m” in the m-probability estimate. Higher value of m results into</span>
-<span class="sd">        stronger shrinking. M is non-negative. 0 for no smoothing.</span>
+<span class="sd">        stronger shrinking. M must be finite and non-negative. 0 for no smoothing.</span>
 <span class="sd">    cols: list</span>
 <span class="sd">        a list of columns to encode, if None, all string columns will be encoded.</span>
 <span class="sd">    drop_invariant: bool</span>
@@ -157,6 +157,23 @@
 <span class="sd">    encoded with their own category statistics: all their categories are</span>
 <span class="sd">    encoded with the prior quantile instead, which prevents overfitting on</span>
 <span class="sd">    identifier-like columns.</span>
+
+<span class="sd">    min_group_size: int or float, optional</span>
+<span class="sd">        minimum group size needed for a category to be encoded as its own</span>
+<span class="sd">        group; smaller categories are lumped into a single &quot;leftovers&quot; group</span>
+<span class="sd">        before fitting. An int is an absolute group size, a float is a</span>
+<span class="sd">        fraction of the number of rows. Default None, which disables lumping.</span>
+<span class="sd">    min_group_name: str, optional</span>
+<span class="sd">        name of the leftovers group created by `min_group_size`. Default</span>
+<span class="sd">        None, in which case the names of the lumped categories are joined</span>
+<span class="sd">        alphabetically with a `_` delimiter. The generated name is suffixed</span>
+<span class="sd">        with `#` as needed to keep it distinct from retained categories. An</span>
+<span class="sd">        explicit name that matches a retained category raises `ValueError`.</span>
+<span class="sd">    combine_min_nan_groups: bool or &#39;force&#39;, optional</span>
+<span class="sd">        whether the missing-values group is folded into the leftovers group</span>
+<span class="sd">        created by `min_group_size`. True folds it in when it is itself below</span>
+<span class="sd">        the threshold (the default), &#39;force&#39; always folds it in, and False</span>
+<span class="sd">        never does. &#39;force&#39; requires `handle_missing` != &#39;return_nan&#39;.</span>
 
 <span class="sd">    Example</span>
 <span class="sd">    -------</span>
@@ -245,6 +262,9 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">m</span> <span class="o">=</span> <span class="n">m</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_fit</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">X</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="n">y</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">m</span><span class="p">,</span> <span class="n">util</span><span class="o">.</span><span class="n">NUMERIC_SCALARS</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="mi">0</span> <span class="o">&lt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">m</span> <span class="o">&lt;</span> <span class="nb">float</span><span class="p">(</span><span class="s1">&#39;inf&#39;</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">&#39;m must be a finite non-negative number&#39;</span><span class="p">)</span>
+
         <span class="n">y</span> <span class="o">=</span> <span class="n">y</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">float</span><span class="p">)</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">ordinal_encoder</span> <span class="o">=</span> <span class="n">OrdinalEncoder</span><span class="p">(</span>
@@ -330,7 +350,7 @@
 <span class="c1"># todo does not fit in schema since it is an ensemble of other encoders</span>
 <div class="viewcode-block" id="SummaryEncoder">
 <a class="viewcode-back" href="../../summary.html#category_encoders.quantile_encoder.SummaryEncoder">[docs]</a>
-<span class="k">class</span><span class="w"> </span><span class="nc">SummaryEncoder</span><span class="p">(</span><span class="n">BaseEstimator</span><span class="p">):</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">SummaryEncoder</span><span class="p">(</span><span class="n">TransformerMixin</span><span class="p">,</span> <span class="n">BaseEstimator</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Summary Encoding for categorical features.</span>
 
 <span class="sd">    It&#39;s an encoder designed for creating richer representations by applying quantile</span>
@@ -344,7 +364,7 @@
 <span class="sd">        list of floats indicating the statistical quantiles. Each element represent a column</span>
 <span class="sd">    m: float</span>
 <span class="sd">        this is the “m” in the m-probability estimate. Higher value of m results into stronger</span>
-<span class="sd">        shrinking. M is non-negative. 0 for no smoothing.</span>
+<span class="sd">        shrinking. M must be finite and non-negative. 0 for no smoothing.</span>
 <span class="sd">    cols: list</span>
 <span class="sd">        a list of columns to encode, if None, all string columns will be encoded.</span>
 <span class="sd">    drop_invariant: bool</span>
@@ -454,6 +474,17 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">m</span> <span class="o">=</span> <span class="n">m</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">encoder_list</span> <span class="o">=</span> <span class="kc">None</span>
 
+<div class="viewcode-block" id="SummaryEncoder.set_params">
+<a class="viewcode-back" href="../../summary.html#category_encoders.quantile_encoder.SummaryEncoder.set_params">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">set_params</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">**</span><span class="n">params</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Set parameters and refresh column selection when explicitly changed.&quot;&quot;&quot;</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">set_params</span><span class="p">(</span><span class="o">**</span><span class="n">params</span><span class="p">)</span>
+        <span class="k">if</span> <span class="s1">&#39;cols&#39;</span> <span class="ow">in</span> <span class="n">params</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">use_default_cols</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">cols</span> <span class="ow">is</span> <span class="kc">None</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">use_all_cols</span> <span class="o">=</span> <span class="nb">isinstance</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">cols</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">cols</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="o">==</span> <span class="s1">&#39;all&#39;</span>
+        <span class="k">return</span> <span class="bp">self</span></div>
+
+
 <div class="viewcode-block" id="SummaryEncoder.fit">
 <a class="viewcode-back" href="../../summary.html#category_encoders.quantile_encoder.SummaryEncoder.fit">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">fit</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">X</span><span class="p">:</span> <span class="n">util</span><span class="o">.</span><span class="n">X_type</span><span class="p">,</span> <span class="n">y</span><span class="p">:</span> <span class="n">util</span><span class="o">.</span><span class="n">y_type</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SummaryEncoder</span><span class="p">:</span>
@@ -543,8 +574,18 @@
 
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">encoder_list</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">&#39;Must train encoder before it can be used to transform data.&#39;</span><span class="p">)</span>
-        <span class="n">X</span><span class="p">,</span> <span class="n">y</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">convert_inputs</span><span class="p">(</span><span class="n">X</span><span class="p">,</span> <span class="n">y</span><span class="p">)</span>
+            <span class="c1"># Match the BaseEncoder contract: NotFittedError (a ValueError subclass,</span>
+            <span class="c1"># so callers catching ValueError keep working).</span>
+            <span class="k">raise</span> <span class="n">NotFittedError</span><span class="p">(</span>
+                <span class="s1">&#39;This SummaryEncoder instance is not fitted yet: &#39;</span>
+                <span class="s1">&#39;must train encoder before it can be used to transform data.&#39;</span>
+            <span class="p">)</span>
+        <span class="c1"># Arraylike input has no column names. The inner encoders were fitted on the</span>
+        <span class="c1"># same columns, so they re-attach the fitted names and dtypes (GH #406).</span>
+        <span class="n">columns</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">encoder_list</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">_transform_input_columns</span><span class="p">(</span><span class="n">X</span><span class="p">)</span>
+        <span class="n">X</span><span class="p">,</span> <span class="n">y</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">convert_inputs</span><span class="p">(</span><span class="n">X</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="n">columns</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">columns</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">X</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">encoder_list</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">_restore_fitted_dtypes</span><span class="p">(</span><span class="n">X</span><span class="p">)</span>
 
         <span class="n">orig_cols</span> <span class="o">=</span> <span class="n">X</span><span class="o">.</span><span class="n">columns</span>
         <span class="n">transformed_df</span> <span class="o">=</span> <span class="n">X</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
@@ -630,7 +671,7 @@
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">in_feats</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s1">&#39;feature_names_in_&#39;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">in_feats</span><span class="p">,</span> <span class="nb">list</span><span class="p">):</span>
-            <span class="n">in_feats</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">in_feats</span><span class="p">)</span>
+            <span class="n">in_feats</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Index</span><span class="p">(</span><span class="n">in_feats</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">object</span><span class="p">,</span> <span class="n">tupleize_cols</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">in_feats</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">):</span>
             <span class="k">raise</span> <span class="n">NotFittedError</span><span class="p">(</span><span class="s1">&#39;Estimator has to be fitted to return feature names.&#39;</span><span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>

@@ -5,14 +5,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>category_encoders.ordinal &mdash; Category Encoders 2.11.2 documentation</title>
+  <title>category_encoders.ordinal &mdash; Category Encoders 2.13.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../../_static/css/theme.css?v=9edc463e" />
 
   
       <script src="../../_static/jquery.js?v=5d32c60e"></script>
       <script src="../../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../../_static/documentation_options.js?v=85c74e1c"></script>
+      <script src="../../_static/documentation_options.js?v=f5edd4dd"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/js/theme.js"></script>
@@ -105,6 +105,8 @@
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">category_encoders.utils</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">util</span>
 
+<span class="n">PANDAS_MAJOR</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">__version__</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s1">&#39;.&#39;</span><span class="p">)[</span><span class="mi">0</span><span class="p">])</span>
+
 <span class="n">__author__</span> <span class="o">=</span> <span class="s1">&#39;willmcginnis&#39;</span>
 
 
@@ -158,6 +160,23 @@
 <span class="sd">        Set to 0 for zero-indexed labels, which can be convenient when feeding</span>
 <span class="sd">        the encoded values into models that expect zero-indexed inputs such as</span>
 <span class="sd">        embedding layers.</span>
+
+<span class="sd">    min_group_size: int or float, optional</span>
+<span class="sd">        minimum group size needed for a category to be encoded as its own</span>
+<span class="sd">        group; smaller categories are lumped into a single &quot;leftovers&quot; group</span>
+<span class="sd">        before fitting. An int is an absolute group size, a float is a</span>
+<span class="sd">        fraction of the number of rows. Default None, which disables lumping.</span>
+<span class="sd">    min_group_name: str, optional</span>
+<span class="sd">        name of the leftovers group created by `min_group_size`. Default</span>
+<span class="sd">        None, in which case the names of the lumped categories are joined</span>
+<span class="sd">        alphabetically with a `_` delimiter. The generated name is suffixed</span>
+<span class="sd">        with `#` as needed to keep it distinct from retained categories. An</span>
+<span class="sd">        explicit name that matches a retained category raises `ValueError`.</span>
+<span class="sd">    combine_min_nan_groups: bool or &#39;force&#39;, optional</span>
+<span class="sd">        whether the missing-values group is folded into the leftovers group</span>
+<span class="sd">        created by `min_group_size`. True folds it in when it is itself below</span>
+<span class="sd">        the threshold (the default), &#39;force&#39; always folds it in, and False</span>
+<span class="sd">        never does. &#39;force&#39; requires `handle_missing` != &#39;return_nan&#39;.</span>
 
 <span class="sd">    Example</span>
 <span class="sd">    -------</span>
@@ -391,11 +410,15 @@
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Map one column through its fitted category-to-code mapping.&quot;&quot;&quot;</span>
         <span class="c1"># Convert to object to accept np.nan (dtype string doesn&#39;t)</span>
         <span class="c1"># fillna changes None and pd.NA to np.nan</span>
-        <span class="k">try</span><span class="p">:</span>
-            <span class="k">with</span> <span class="n">pd</span><span class="o">.</span><span class="n">option_context</span><span class="p">(</span><span class="s1">&#39;future.no_silent_downcasting&#39;</span><span class="p">,</span> <span class="kc">True</span><span class="p">):</span>
-                <span class="n">values</span> <span class="o">=</span> <span class="n">values</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="s1">&#39;object&#39;</span><span class="p">)</span><span class="o">.</span><span class="n">fillna</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">)</span><span class="o">.</span><span class="n">map</span><span class="p">(</span><span class="n">col_mapping</span><span class="p">)</span>
-        <span class="k">except</span> <span class="n">pd</span><span class="o">.</span><span class="n">_config</span><span class="o">.</span><span class="n">config</span><span class="o">.</span><span class="n">OptionError</span><span class="p">:</span>  <span class="c1"># old pandas versions</span>
+        <span class="k">if</span> <span class="n">PANDAS_MAJOR</span> <span class="o">&gt;=</span> <span class="mi">3</span><span class="p">:</span>
+            <span class="c1"># pandas 3 never downcasts silently, and 3.1 deprecates the option that opted in to it</span>
             <span class="n">values</span> <span class="o">=</span> <span class="n">values</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="s1">&#39;object&#39;</span><span class="p">)</span><span class="o">.</span><span class="n">fillna</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">)</span><span class="o">.</span><span class="n">map</span><span class="p">(</span><span class="n">col_mapping</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="k">with</span> <span class="n">pd</span><span class="o">.</span><span class="n">option_context</span><span class="p">(</span><span class="s1">&#39;future.no_silent_downcasting&#39;</span><span class="p">,</span> <span class="kc">True</span><span class="p">):</span>
+                    <span class="n">values</span> <span class="o">=</span> <span class="n">values</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="s1">&#39;object&#39;</span><span class="p">)</span><span class="o">.</span><span class="n">fillna</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">)</span><span class="o">.</span><span class="n">map</span><span class="p">(</span><span class="n">col_mapping</span><span class="p">)</span>
+            <span class="k">except</span> <span class="n">pd</span><span class="o">.</span><span class="n">_config</span><span class="o">.</span><span class="n">config</span><span class="o">.</span><span class="n">OptionError</span><span class="p">:</span>  <span class="c1"># old pandas versions</span>
+                <span class="n">values</span> <span class="o">=</span> <span class="n">values</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="s1">&#39;object&#39;</span><span class="p">)</span><span class="o">.</span><span class="n">fillna</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">)</span><span class="o">.</span><span class="n">map</span><span class="p">(</span><span class="n">col_mapping</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">util</span><span class="o">.</span><span class="n">is_category</span><span class="p">(</span><span class="n">values</span><span class="o">.</span><span class="n">dtype</span><span class="p">):</span>
             <span class="n">nan_identity</span> <span class="o">=</span> <span class="n">col_mapping</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">col_mapping</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">isna</span><span class="p">()]</span><span class="o">.</span><span class="n">array</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
             <span class="n">values</span> <span class="o">=</span> <span class="n">values</span><span class="o">.</span><span class="n">cat</span><span class="o">.</span><span class="n">add_categories</span><span class="p">(</span><span class="n">nan_identity</span><span class="p">)</span>
@@ -489,14 +512,28 @@
         <span class="p">)</span>
 
         <span class="k">if</span> <span class="n">handle_missing</span> <span class="o">==</span> <span class="s1">&#39;value&#39;</span> <span class="ow">and</span> <span class="o">~</span><span class="n">data</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">isna</span><span class="p">()</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
-            <span class="n">data</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">nan_identity</span><span class="p">]</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">MISSING_SENTINEL</span>
+            <span class="n">data</span> <span class="o">=</span> <span class="n">OrdinalEncoder</span><span class="o">.</span><span class="n">_append_missing_sentinel</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">nan_identity</span><span class="p">)</span>
         <span class="k">elif</span> <span class="n">handle_missing</span> <span class="o">==</span> <span class="s1">&#39;return_nan&#39;</span><span class="p">:</span>
-            <span class="n">data</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">nan_identity</span><span class="p">]</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">MISSING_SENTINEL</span>
+            <span class="n">data</span> <span class="o">=</span> <span class="n">OrdinalEncoder</span><span class="o">.</span><span class="n">_append_missing_sentinel</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">nan_identity</span><span class="p">)</span>
         <span class="k">elif</span> <span class="nb">callable</span><span class="p">(</span><span class="n">handle_missing</span><span class="p">)</span> <span class="ow">or</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">handle_missing</span><span class="p">,</span> <span class="n">util</span><span class="o">.</span><span class="n">NUMERIC_SCALARS</span><span class="p">):</span>
             <span class="c1"># reserve the missing code so transform can replace it with</span>
             <span class="c1"># the user&#39;s scalar / callable result</span>
-            <span class="n">data</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">nan_identity</span><span class="p">]</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">MISSING_SENTINEL</span>
+            <span class="n">data</span> <span class="o">=</span> <span class="n">OrdinalEncoder</span><span class="o">.</span><span class="n">_append_missing_sentinel</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">nan_identity</span><span class="p">)</span>
 
+        <span class="k">return</span> <span class="n">data</span>
+
+    <span class="nd">@staticmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_append_missing_sentinel</span><span class="p">(</span><span class="n">data</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">,</span> <span class="n">nan_identity</span><span class="p">:</span> <span class="nb">float</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Add the missing-value sentinel code without lossy index dtype promotion.</span>
+
+<span class="sd">        Enlarging an integer-indexed mapping with ``loc[np.nan]`` promotes the</span>
+<span class="sd">        index to float64, which collapses distinct labels beyond float64</span>
+<span class="sd">        precision and breaks the mapping with a non-unique index.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="n">data</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">dtype</span><span class="o">.</span><span class="n">kind</span> <span class="ow">in</span> <span class="s1">&#39;iu&#39;</span><span class="p">:</span>
+            <span class="n">labels</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Index</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">data</span><span class="o">.</span><span class="n">index</span><span class="p">)</span> <span class="o">+</span> <span class="p">[</span><span class="n">nan_identity</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">object</span><span class="p">)</span>
+            <span class="k">return</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">data</span><span class="p">)</span> <span class="o">+</span> <span class="p">[</span><span class="n">util</span><span class="o">.</span><span class="n">MISSING_SENTINEL</span><span class="p">],</span> <span class="n">index</span><span class="o">=</span><span class="n">labels</span><span class="p">)</span>
+        <span class="n">data</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">nan_identity</span><span class="p">]</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">MISSING_SENTINEL</span>
         <span class="k">return</span> <span class="n">data</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_validate_supplied_mapping</span><span class="p">(</span>
@@ -522,10 +559,20 @@
                 <span class="k">raise</span> <span class="ne">KeyError</span><span class="p">(</span><span class="s2">&quot;Mapping must contain a key &#39;col&#39; for each column to encode&quot;</span><span class="p">)</span>
             <span class="k">if</span> <span class="s1">&#39;mapping&#39;</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">mapping_el</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="ne">KeyError</span><span class="p">(</span><span class="s2">&quot;Mapping must contain a key &#39;mapping&#39; for each column to encode&quot;</span><span class="p">)</span>
-            <span class="n">mapping</span> <span class="o">=</span> <span class="n">mapping_el</span><span class="p">[</span><span class="s1">&#39;mapping&#39;</span><span class="p">]</span>
-            <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">mapping_el</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
-                <span class="c1"># convert to dict in order to standardise</span>
-                <span class="n">mapping_el</span><span class="p">[</span><span class="s1">&#39;mapping&#39;</span><span class="p">]</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">mapping</span><span class="p">)</span>
+            <span class="n">mapping</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">mapping_el</span><span class="p">[</span><span class="s1">&#39;mapping&#39;</span><span class="p">])</span>
+            <span class="c1"># Canonicalise missing-value keys (None, pd.NA, NaN) to np.nan. Without this,</span>
+            <span class="c1"># pandas &lt; 3 keeps a None key in an object index, which never matches the NaN</span>
+            <span class="c1"># that missing values become in _map_column, while pandas &gt;= 3 infers a str</span>
+            <span class="c1"># index that stores None as NaN. The same supplied mapping would then encode</span>
+            <span class="c1"># missing values differently depending on the installed pandas version.</span>
+            <span class="k">if</span> <span class="n">mapping</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">hasnans</span> <span class="ow">or</span> <span class="nb">any</span><span class="p">(</span><span class="n">key</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">mapping</span><span class="o">.</span><span class="n">index</span><span class="p">):</span>
+                <span class="n">cleaned</span> <span class="o">=</span> <span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">nan</span> <span class="k">if</span> <span class="n">pd</span><span class="o">.</span><span class="n">isna</span><span class="p">(</span><span class="n">key</span><span class="p">)</span> <span class="k">else</span> <span class="n">key</span> <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">mapping</span><span class="o">.</span><span class="n">index</span><span class="p">]</span>
+                <span class="n">new_index</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Index</span><span class="p">(</span><span class="n">cleaned</span><span class="p">)</span>
+                <span class="n">non_null</span> <span class="o">=</span> <span class="p">[</span><span class="n">key</span> <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">cleaned</span> <span class="k">if</span> <span class="ow">not</span> <span class="n">pd</span><span class="o">.</span><span class="n">isna</span><span class="p">(</span><span class="n">key</span><span class="p">)]</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="n">new_index</span><span class="o">.</span><span class="n">is_unique</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="nb">set</span><span class="p">(</span><span class="n">non_null</span><span class="p">))</span> <span class="o">==</span> <span class="nb">len</span><span class="p">(</span><span class="n">non_null</span><span class="p">):</span>
+                    <span class="n">new_index</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Index</span><span class="p">(</span><span class="n">cleaned</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">object</span><span class="p">)</span>
+                <span class="n">mapping</span><span class="o">.</span><span class="n">index</span> <span class="o">=</span> <span class="n">new_index</span>
+            <span class="n">mapping_el</span><span class="p">[</span><span class="s1">&#39;mapping&#39;</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapping</span>
             <span class="k">if</span> <span class="s1">&#39;data_type&#39;</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">mapping_el</span><span class="p">:</span>
                 <span class="n">mapping_el</span><span class="p">[</span><span class="s1">&#39;data_type&#39;</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapping_el</span><span class="p">[</span><span class="s1">&#39;mapping&#39;</span><span class="p">]</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">dtype</span>
         <span class="k">return</span> <span class="n">supplied_mapping</span></div>

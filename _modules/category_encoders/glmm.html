@@ -5,14 +5,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>category_encoders.glmm &mdash; Category Encoders 2.11.2 documentation</title>
+  <title>category_encoders.glmm &mdash; Category Encoders 2.13.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../../_static/css/theme.css?v=9edc463e" />
 
   
       <script src="../../_static/jquery.js?v=5d32c60e"></script>
       <script src="../../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../../_static/documentation_options.js?v=85c74e1c"></script>
+      <script src="../../_static/documentation_options.js?v=f5edd4dd"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/js/theme.js"></script>
@@ -95,6 +95,7 @@
   <h1>Source code for category_encoders.glmm</h1><div class="highlight"><pre>
 <span></span><span class="sd">&quot;&quot;&quot;Generalized linear mixed model.&quot;&quot;&quot;</span>
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">inspect</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
 
@@ -108,6 +109,17 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">category_encoders.ordinal</span><span class="w"> </span><span class="kn">import</span> <span class="n">OrdinalEncoder</span>
 
 <span class="n">__author__</span> <span class="o">=</span> <span class="s1">&#39;Jan Motl&#39;</span>
+
+<span class="n">_FIT_SEED</span> <span class="o">=</span> <span class="mi">2001</span>
+
+<span class="c1"># statsmodels &gt;= 0.15 draws the variational-Bayes starting values from its own</span>
+<span class="c1"># ``rng`` argument (fresh OS entropy by default) instead of the global numpy RNG, so</span>
+<span class="c1"># seeding ``np.random`` alone no longer makes ``fit_vb`` deterministic.</span>
+<span class="n">_FIT_VB_KWARGS</span> <span class="o">=</span> <span class="p">(</span>
+    <span class="p">{</span><span class="s1">&#39;rng&#39;</span><span class="p">:</span> <span class="n">_FIT_SEED</span><span class="p">}</span>
+    <span class="k">if</span> <span class="s1">&#39;rng&#39;</span> <span class="ow">in</span> <span class="n">inspect</span><span class="o">.</span><span class="n">signature</span><span class="p">(</span><span class="n">BinomialBayesMixedGLM</span><span class="o">.</span><span class="n">fit_vb</span><span class="p">)</span><span class="o">.</span><span class="n">parameters</span>
+    <span class="k">else</span> <span class="p">{}</span>
+<span class="p">)</span>
 
 
 <div class="viewcode-block" id="GLMMEncoder">
@@ -163,12 +175,37 @@
 <span class="sd">        to decrease overfitting. The noise is multiplicative — encoded values</span>
 <span class="sd">        are scaled by ``N(1, sigma)`` — so it is centered on 1, not 0</span>
 <span class="sd">        (testing data are untouched).</span>
+<span class="sd">    random_state: int, RandomState instance or None</span>
+<span class="sd">        seed controlling the Gaussian noise drawn when ``randomized=True``.</span>
+<span class="sd">        Pass an int for reproducible encoding. Note on determinism: with</span>
+<span class="sd">        ``randomized=False`` (the default), encodings are deterministic only</span>
+<span class="sd">        with ``statsmodels &gt;= 0.15``, which seeds the variational fit</span>
+<span class="sd">        internally; older statsmodels draw the variational-Bayes starting</span>
+<span class="sd">        values from the global NumPy RNG, so fits are reproducible only right</span>
+<span class="sd">        after ``numpy.random.seed``.</span>
 <span class="sd">    sigma: float</span>
 <span class="sd">        standard deviation (spread or &quot;width&quot;) of the normal distribution.</span>
 <span class="sd">    binomial_target: bool</span>
 <span class="sd">        if True, the target must be binomial with values {0, 1} and Binomial mixed model is used.</span>
 <span class="sd">        If False, the target must be continuous and Linear mixed model is used.</span>
 <span class="sd">        If None (the default), a heuristic is applied to estimate the target type.</span>
+
+<span class="sd">    min_group_size: int or float, optional</span>
+<span class="sd">        minimum group size needed for a category to be encoded as its own</span>
+<span class="sd">        group; smaller categories are lumped into a single &quot;leftovers&quot; group</span>
+<span class="sd">        before fitting. An int is an absolute group size, a float is a</span>
+<span class="sd">        fraction of the number of rows. Default None, which disables lumping.</span>
+<span class="sd">    min_group_name: str, optional</span>
+<span class="sd">        name of the leftovers group created by `min_group_size`. Default</span>
+<span class="sd">        None, in which case the names of the lumped categories are joined</span>
+<span class="sd">        alphabetically with a `_` delimiter. The generated name is suffixed</span>
+<span class="sd">        with `#` as needed to keep it distinct from retained categories. An</span>
+<span class="sd">        explicit name that matches a retained category raises `ValueError`.</span>
+<span class="sd">    combine_min_nan_groups: bool or &#39;force&#39;, optional</span>
+<span class="sd">        whether the missing-values group is folded into the leftovers group</span>
+<span class="sd">        created by `min_group_size`. True folds it in when it is itself below</span>
+<span class="sd">        the threshold (the default), &#39;force&#39; always folds it in, and False</span>
+<span class="sd">        never does. &#39;force&#39; requires `handle_missing` != &#39;return_nan&#39;.</span>
 
 <span class="sd">    Example</span>
 <span class="sd">    -------</span>
@@ -299,7 +336,7 @@
 
         <span class="c1"># The estimation does not have to converge -&gt; at least converge to the same value.</span>
         <span class="n">original_state</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">get_state</span><span class="p">()</span>
-        <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">seed</span><span class="p">(</span><span class="mi">2001</span><span class="p">)</span>
+        <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">seed</span><span class="p">(</span><span class="n">_FIT_SEED</span><span class="p">)</span>  <span class="c1"># statsmodels &lt; 0.15 uses the global RNG</span>
 
         <span class="c1"># Reset random state on completion</span>
         <span class="k">try</span><span class="p">:</span>
@@ -318,7 +355,7 @@
                             <span class="c1"># output = fe_mean + vcp_mean + vc_mean[category]</span>
                             <span class="n">md</span> <span class="o">=</span> <span class="n">BinomialBayesMixedGLM</span><span class="o">.</span><span class="n">from_formula</span><span class="p">(</span>
                                 <span class="s1">&#39;target ~ 1&#39;</span><span class="p">,</span> <span class="p">{</span><span class="s1">&#39;a&#39;</span><span class="p">:</span> <span class="s1">&#39;0 + C(feature)&#39;</span><span class="p">},</span> <span class="n">data</span>
-                            <span class="p">)</span><span class="o">.</span><span class="n">fit_vb</span><span class="p">()</span>
+                            <span class="p">)</span><span class="o">.</span><span class="n">fit_vb</span><span class="p">(</span><span class="o">**</span><span class="n">_FIT_VB_KWARGS</span><span class="p">)</span>
                             <span class="n">index_names</span> <span class="o">=</span> <span class="p">[</span>
                                 <span class="nb">int</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">re</span><span class="o">.</span><span class="n">sub</span><span class="p">(</span><span class="sa">r</span><span class="s1">&#39;C\(feature\)\[(\S+)\]&#39;</span><span class="p">,</span> <span class="sa">r</span><span class="s1">&#39;\1&#39;</span><span class="p">,</span> <span class="n">index_name</span><span class="p">)))</span>
                                 <span class="k">for</span> <span class="n">index_name</span> <span class="ow">in</span> <span class="n">md</span><span class="o">.</span><span class="n">model</span><span class="o">.</span><span class="n">vc_names</span>

@@ -5,14 +5,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>category_encoders.sum_coding &mdash; Category Encoders 2.11.2 documentation</title>
+  <title>category_encoders.sum_coding &mdash; Category Encoders 2.13.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../../_static/css/theme.css?v=9edc463e" />
 
   
       <script src="../../_static/jquery.js?v=5d32c60e"></script>
       <script src="../../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../../_static/documentation_options.js?v=85c74e1c"></script>
+      <script src="../../_static/documentation_options.js?v=f5edd4dd"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/js/theme.js"></script>
@@ -98,8 +98,8 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">category_encoders._contrasts</span><span class="w"> </span><span class="kn">import</span> <span class="n">ContrastMatrix</span><span class="p">,</span> <span class="n">Sum</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">category_encoders._contrasts</span><span class="w"> </span><span class="kn">import</span> <span class="n">ContrastMatrix</span><span class="p">,</span> <span class="n">Sum</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">category_encoders.base_contrast_encoder</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseContrastEncoder</span>
 
 <span class="n">__author__</span> <span class="o">=</span> <span class="s1">&#39;paulwestenthanner&#39;</span>
@@ -129,6 +129,23 @@
 <span class="sd">        options are &#39;error&#39;, &#39;return_nan&#39;, &#39;value&#39;, and &#39;indicator&#39;. The default is &#39;value&#39;.</span>
 <span class="sd">        Warning: if indicator is used, an extra column will be added in if the transform</span>
 <span class="sd">        matrix has nan values. This can cause unexpected changes in dimension in some cases.</span>
+
+<span class="sd">    min_group_size: int or float, optional</span>
+<span class="sd">        minimum group size needed for a category to be encoded as its own</span>
+<span class="sd">        group; smaller categories are lumped into a single &quot;leftovers&quot; group</span>
+<span class="sd">        before fitting. An int is an absolute group size, a float is a</span>
+<span class="sd">        fraction of the number of rows. Default None, which disables lumping.</span>
+<span class="sd">    min_group_name: str, optional</span>
+<span class="sd">        name of the leftovers group created by `min_group_size`. Default</span>
+<span class="sd">        None, in which case the names of the lumped categories are joined</span>
+<span class="sd">        alphabetically with a `_` delimiter. The generated name is suffixed</span>
+<span class="sd">        with `#` as needed to keep it distinct from retained categories. An</span>
+<span class="sd">        explicit name that matches a retained category raises `ValueError`.</span>
+<span class="sd">    combine_min_nan_groups: bool or &#39;force&#39;, optional</span>
+<span class="sd">        whether the missing-values group is folded into the leftovers group</span>
+<span class="sd">        created by `min_group_size`. True folds it in when it is itself below</span>
+<span class="sd">        the threshold (the default), &#39;force&#39; always folds it in, and False</span>
+<span class="sd">        never does. &#39;force&#39; requires `handle_missing` != &#39;return_nan&#39;.</span>
 
 <span class="sd">    Example</span>
 <span class="sd">    -------</span>

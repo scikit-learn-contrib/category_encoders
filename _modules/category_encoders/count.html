@@ -5,14 +5,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>category_encoders.count &mdash; Category Encoders 2.11.2 documentation</title>
+  <title>category_encoders.count &mdash; Category Encoders 2.13.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../../_static/css/theme.css?v=9edc463e" />
 
   
       <script src="../../_static/jquery.js?v=5d32c60e"></script>
       <script src="../../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../../_static/documentation_options.js?v=85c74e1c"></script>
+      <script src="../../_static/documentation_options.js?v=f5edd4dd"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/js/theme.js"></script>
@@ -159,8 +159,8 @@
 <span class="sd">            fit time.</span>
 <span class="sd">        handle_unknown: str, int or dict of {column : option, ...}.</span>
 <span class="sd">            how to handle unknown labels at transform time. Options are &#39;error&#39;</span>
-<span class="sd">            &#39;return_nan&#39;, &#39;value&#39; and int. Defaults to None which uses nan behaviour</span>
-<span class="sd">            specified at fit time. Passing an int will fill with this int value.</span>
+<span class="sd">            &#39;return_nan&#39;, &#39;value&#39; and int. Default &#39;value&#39;, which fills unknown</span>
+<span class="sd">            labels with 0. Passing an int will fill with this int value.</span>
 <span class="sd">        normalize: bool or dict of {column : bool, ...}.</span>
 <span class="sd">            whether to normalize the counts to the range (0, 1). See Pandas `value_counts`</span>
 <span class="sd">            for more details.</span>
@@ -174,7 +174,9 @@
 <span class="sd">        min_group_name: None, str or dict of {column : option, ...}.</span>
 <span class="sd">            Set the name of the combined minimum groups when the defaults become</span>
 <span class="sd">            too long. Default None. In this case the category names will be joined</span>
-<span class="sd">            alphabetically with a `_` delimiter.</span>
+<span class="sd">            alphabetically with a `_` delimiter and suffixed with `#` as needed</span>
+<span class="sd">            to keep the name distinct from retained categories. A supplied name</span>
+<span class="sd">            matching a retained category raises `ValueError`.</span>
 <span class="sd">            Note: The default name can be long and may keep changing, for example,</span>
 <span class="sd">            in cross-validation.</span>
 <span class="sd">        combine_min_nan_groups: bool or dict of {column : bool, ...}.</span>

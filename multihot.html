@@ -6,14 +6,14 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Multi-Hot &mdash; Category Encoders 2.11.2 documentation</title>
+  <title>Multi-Hot &mdash; Category Encoders 2.13.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
 
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=85c74e1c"></script>
+      <script src="_static/documentation_options.js?v=f5edd4dd"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -173,9 +173,10 @@ per input column that is activated whenever a value is missing.</p>
 Must be a non-empty string and must not occur inside a single item.</p>
 </dd>
 <dt><strong>use_cat_names: bool</strong></dt><dd><p>if True, the seen item values will be included in the encoded column
-names (e.g. <code class="docutils literal notranslate"><span class="pre">city_paris</span></code>); collisions are suffixed with ‘#’. If False,
-columns are named by order of first appearance (e.g. <code class="docutils literal notranslate"><span class="pre">city_1</span></code>), which
-keeps the names stable under category relabeling.</p>
+names (e.g. <code class="docutils literal notranslate"><span class="pre">city_paris</span></code>); collisions are suffixed with ‘#’ until the
+names are unique across encoded columns. If False, columns are named
+by order of first appearance (e.g. <code class="docutils literal notranslate"><span class="pre">city_1</span></code>), which keeps the names
+stable under category relabeling.</p>
 </dd>
 </dl>
 </dd>
@@ -208,7 +209,7 @@ keeps the names stable under category relabeling.</p>
 <td><p>Set output container.</p></td>
 </tr>
 <tr class="row-odd"><td><p><a class="reference internal" href="#category_encoders.multi_hot.MultiHotEncoder.set_params" title="category_encoders.multi_hot.MultiHotEncoder.set_params"><code class="xref py py-obj docutils literal notranslate"><span class="pre">set_params</span></code></a>(**params)</p></td>
-<td><p>Set the parameters of this estimator.</p></td>
+<td><p>Set parameters and refresh column selection when explicitly changed.</p></td>
 </tr>
 <tr class="row-even"><td><p><a class="reference internal" href="#category_encoders.multi_hot.MultiHotEncoder.set_transform_request" title="category_encoders.multi_hot.MultiHotEncoder.set_transform_request"><code class="xref py py-obj docutils literal notranslate"><span class="pre">set_transform_request</span></code></a>(*[, override_return_df])</p></td>
 <td><p>Configure whether metadata should be requested to be passed to the <code class="docutils literal notranslate"><span class="pre">transform</span></code> method.</p></td>
@@ -374,25 +375,7 @@ example on how to use the API.</p>
 <dl class="py method">
 <dt class="sig sig-object py" id="category_encoders.multi_hot.MultiHotEncoder.set_params">
 <span class="sig-name descname"><span class="pre">set_params</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">params</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#category_encoders.multi_hot.MultiHotEncoder.set_params" title="Link to this definition"></a></dt>
-<dd><p>Set the parameters of this estimator.</p>
-<p>The method works on simple estimators as well as on nested objects
-(such as <code class="xref py py-class docutils literal notranslate"><span class="pre">Pipeline</span></code>). The latter have
-parameters of the form <code class="docutils literal notranslate"><span class="pre">&lt;component&gt;__&lt;parameter&gt;</span></code> so that it’s
-possible to update each component of a nested object.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><dl class="simple">
-<dt><strong>**params</strong><span class="classifier">dict</span></dt><dd><p>Estimator parameters.</p>
-</dd>
-</dl>
-</dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><dl class="simple">
-<dt><strong>self</strong><span class="classifier">estimator instance</span></dt><dd><p>Estimator instance.</p>
-</dd>
-</dl>
-</dd>
-</dl>
+<dd><p>Set parameters and refresh column selection when explicitly changed.</p>
 </dd></dl>
 
 <dl class="py method">

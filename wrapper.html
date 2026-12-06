@@ -6,14 +6,14 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Wrappers &mdash; Category Encoders 2.11.2 documentation</title>
+  <title>Wrappers &mdash; Category Encoders 2.13.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
 
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=85c74e1c"></script>
+      <script src="_static/documentation_options.js?v=f5edd4dd"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -250,7 +250,10 @@ The remaining encoders can be used without this wrapper.</p>
 <dt><strong>feature_encoder: Object</strong></dt><dd><p>an instance of a supervised encoder.</p>
 </dd>
 <dt><strong>cv: int or sklearn cv Object</strong></dt><dd><p>if an int is given, StratifiedKFold is used by default, where the int
-is the number of folds.</p>
+is the number of folds.
+Test folds must include every input row exactly once. Splitters with
+missing or repeated test rows, such as TimeSeriesSplit or RepeatedKFold,
+are not supported.</p>
 </dd>
 <dt><strong>shuffle: boolean, optional</strong></dt><dd><p>whether to shuffle each classes samples before splitting into batches.
 Ignored if a CV method is provided.</p>
@@ -333,7 +336,7 @@ where n_samples is the number of samples
 and n_features is the number of features.</p></li>
 <li><p><strong>y</strong> – array-like, shape = [n_samples]
 Target values for the supervised encoder.</p></li>
-<li><p><strong>optional</strong> (<em>X_test</em><em>,</em>) – array-like, shape = [m_samples, n_features]
+<li><p><strong>X_test</strong> – array-like, shape = [m_samples, n_features]
 or a tuple of array-likes (X_test, X_valid…)
 Vectors to be used for inference by an encoder
 (e.g. test or validation sets) trained on the
