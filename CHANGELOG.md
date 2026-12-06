@@ -1,6 +1,12 @@
 v.2.13.0
 ========
 
+* Fix: the ``independent`` model of ``JamesSteinEncoder`` now uses the squared
+  standard error of each category mean (variance divided by the observation
+  count) and the between-group variance of the category means, as described in
+  its docstring. Previously the shrinkage did not depend on the observation
+  count, so large categories could be shrunk harder than small ones (#584).
+
 * Fix: ``OrdinalEncoder`` and the supervised encoders that build on it accept
   integer category labels beyond float64 precision (such as ``2**60 + 1`` and
   ``2**60 + 2``). Adding the missing-value sentinel to the fitted mapping
