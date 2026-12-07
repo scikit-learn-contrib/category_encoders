@@ -177,18 +177,20 @@ class CountEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                 if col in self._min_group_categories.keys():
                     X[col] = X[col].map(self._min_group_categories[col]).fillna(X[col])
 
+            # NaN produced by handle_missing='return_nan' is not an unknown label
+            missing = X[col].isna()
             X[col] = X[col].astype(object).map(self.mapping[col])
+            unknown = X[col].isna()
+            if self._handle_missing[col] == 'return_nan':
+                unknown &= ~missing
+
             if isinstance(self._handle_unknown[col], (int, np.integer)):
                 X[col] = X[col].fillna(self._handle_unknown[col])
 
-            elif (
-                self._handle_unknown[col] == 'value'
-                and X[col].isna().any()
-                and self._handle_missing[col] != 'return_nan'
-            ):
-                X[col] = X[col].replace(np.nan, 0)
+            elif self._handle_unknown[col] == 'value' and unknown.any():
+                X[col] = X[col].mask(unknown, 0)
 
-            elif self._handle_unknown[col] == 'error' and X[col].isna().any():
+            elif self._handle_unknown[col] == 'error' and unknown.any():
                 raise ValueError(f'Missing data found in column {col} at transform time.')
         return X
 
