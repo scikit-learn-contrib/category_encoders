@@ -1,9 +1,13 @@
 v.2.13.0
 ========
 
+* Fix: `CatBoostEncoder` now applies `handle_unknown` when unseen labels
+  have a different type from fitted categories, instead of trying to cast them
+  to the fitted dtype first. Missing values retain their separate policy (#587).
+
 * Fix: ``MEstimateEncoder``, ``QuantileEncoder`` and ``SummaryEncoder`` reject
   negative, non-finite and non-numeric ``m`` values during fitting instead of
-  producing invalid smoothed encodings or failing during arithmetic.
+  producing invalid smoothed encodings or failing during arithmetic (#589).
 
 * Fix: ``SummaryEncoder.transform`` accepts arraylike input after a DataFrame
   fit and re-attaches the fitted column names and dtypes, like the other
@@ -16,22 +20,22 @@ v.2.13.0
   promoted the label index to float64, collapsing distinct labels into one key
   and raising ``InvalidIndexError: Reindexing only valid with uniquely valued
   Index objects`` in ``fit``/``transform``. ``CatBoostEncoder`` lost the same
-  labels when appending the missing key to its fitted statistics.
+  labels when appending the missing key to its fitted statistics (#581).
 
 * Fix: ``CatBoostEncoder`` accepts nullable integer columns (``Int64``) that
   contain ``pd.NA``. It raised ``TypeError: float() argument must be a string or
   a real number, not 'NAType'`` in ``fit``; the other encoders already handled
-  these columns.
+  these columns (#579).
 
 * Fix: ``LeaveOneOutEncoder`` preserves boolean, large integer and datetime category
   labels when constructing its fitted statistics, avoiding lossy float conversion
-  and incompatible dtype promotion while adding the missing-value key.
+  and incompatible dtype promotion while adding the missing-value key (#577).
 
 * Fix: ``HashingEncoder`` supports available OpenSSL algorithms without a named
   hashlib constructor, such as ``sm3`` and ``ripemd160``.
 
 * Fix: ``LeaveOneOutEncoder`` preserves missing integer categories when converting
-  categorical columns for encoding, instead of raising a dtype conversion error.
+  categorical columns for encoding, instead of raising a dtype conversion error (#576).
 
 * Fix: ``LeaveOneOutEncoder`` now applies ``handle_unknown`` when new labels
   have a different type from fitted categories, instead of trying to cast them
@@ -144,6 +148,7 @@ v.2.13.0
   count) and the between-group variance of the category means, as described in
   its docstring. Previously the shrinkage did not depend on the observation
   count, so large categories could be shrunk harder than small ones (#584).
+* Docs: corrected the source installation and lean-install examples (#540).
 
 v.2.11.2
 ========
