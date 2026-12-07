@@ -139,8 +139,11 @@ class BaseContrastEncoder(util.UnsupervisedTransformerMixin, util.BaseEncoder):
         pd.DataFrame
             Contrast coding matrix.
         """
-        if handle_missing == 'value':
+        orig_values = values
+        if handle_missing in ('value', 'error'):
             values = values[values > 0]
+        elif handle_missing == 'return_nan':
+            values = values[~values.index.isna()]
 
         values_to_encode = values.to_numpy()
 
@@ -157,7 +160,7 @@ class BaseContrastEncoder(util.UnsupervisedTransformerMixin, util.BaseEncoder):
             columns=[f'{col}_{i}' for i in range(len(contrast_matrix.column_suffixes))],
         )
 
-        df = util.finalize_encoding_mapping(df, values, handle_unknown, handle_missing, 0)
+        df = util.finalize_encoding_mapping(df, orig_values, handle_unknown, handle_missing, 0)
 
         return df
 
