@@ -143,6 +143,11 @@ v.2.13.0
 * Fix: ``PolynomialWrapper.fit`` and ``NestedCVWrapper.fit`` return the fitted
   wrapper, allowing standard scikit-learn-style chained fitting and inference (#564).
 
+* Fix: the ``independent`` model of ``JamesSteinEncoder`` now uses the squared
+  standard error of each category mean (variance divided by the observation
+  count) and the between-group variance of the category means, as described in
+  its docstring. Previously the shrinkage did not depend on the observation
+  count, so large categories could be shrunk harder than small ones (#584).
 * Docs: corrected the source installation and lean-install examples (#540).
 
 v.2.11.2
