@@ -1,6 +1,10 @@
 v.2.13.0
 ========
 
+* Fix: ``MultiHotEncoder`` now reserves passthrough column names during fitting
+  and appends ``#`` suffixes in both naming modes to avoid generating duplicate
+  column labels or failing with ``drop_invariant=True`` (#586).
+
 * Fix: `CatBoostEncoder` now applies `handle_unknown` when unseen labels
   have a different type from fitted categories, instead of trying to cast them
   to the fitted dtype first. Missing values retain their separate policy (#587).
