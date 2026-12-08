@@ -3,7 +3,7 @@ v.2.13.0
 
 * Fix: ``NestedCVWrapper`` with an integer ``cv`` uses ``KFold`` for a
   continuous target and ``StratifiedKFold`` only for binary and multiclass
-  targets. Regression targets failed with the default ``cv=5``.
+  targets. Regression targets failed with the default ``cv=5`` (#595).
 
 * Fix: `CatBoostEncoder` now applies `handle_unknown` when unseen labels
   have a different type from fitted categories, instead of trying to cast them
