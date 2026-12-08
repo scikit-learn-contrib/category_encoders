@@ -17,6 +17,8 @@ class GrayEncoder(BaseNEncoder):
 
     Gray encoding is a form of binary encoding where consecutive values only differ by a single bit.
     Hence, gray encoding only makes sense for ordinal features.
+    Levels are coded in sorted label order, or in the declared category order
+    for an ordered pandas Categorical.
     This has benefits in privacy preserving data publishing.
 
     Parameters
@@ -141,10 +143,16 @@ class GrayEncoder(BaseNEncoder):
             ordinal_mapping = [m for m in self.ordinal_encoder.mapping if m.get('col') == col]
             if len(ordinal_mapping) != 1:
                 raise ValueError('Cannot find ordinal encoder mapping of Gray encoder')
+            data_type = ordinal_mapping[0].get('data_type')
             ordinal_mapping = ordinal_mapping[0]['mapping']
             reverse_ordinal_mapping = {v: k for k, v in ordinal_mapping.to_dict().items()}
             map_non_null['orig_value'] = map_non_null.index.to_series().map(reverse_ordinal_mapping)
-            map_non_null = map_non_null.sort_values(by='orig_value')
+            if utils.is_category(data_type) and data_type.ordered:
+                # an ordered Categorical declares the level order, and the ordinal
+                # codes already follow it; sorting by label would discard that order
+                map_non_null = map_non_null.sort_index()
+            else:
+                map_non_null = map_non_null.sort_values(by='orig_value')
             gray_encoding = [
                 self.gray_code(i + 1, n_cols_out) for i in range(map_non_null.shape[0])
             ]
