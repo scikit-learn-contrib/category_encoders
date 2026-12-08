@@ -34,7 +34,7 @@ class QuantileEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
         float indicating statistical quantile. ´0.5´ for median.
     m: float
         this is the “m” in the m-probability estimate. Higher value of m results into
-        stronger shrinking. M is non-negative. 0 for no smoothing.
+        stronger shrinking. M must be finite and non-negative. 0 for no smoothing.
     cols: list
         a list of columns to encode, if None, all string columns will be encoded.
     drop_invariant: bool
@@ -165,6 +165,9 @@ class QuantileEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
         self.m = m
 
     def _fit(self, X: pd.DataFrame, y: pd.Series, **kwargs) -> None:
+        if not isinstance(self.m, util.NUMERIC_SCALARS) or not 0 <= self.m < float('inf'):
+            raise ValueError('m must be a finite non-negative number')
+
         y = y.astype(float)
 
         self.ordinal_encoder = OrdinalEncoder(
@@ -255,7 +258,7 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
         list of floats indicating the statistical quantiles. Each element represent a column
     m: float
         this is the “m” in the m-probability estimate. Higher value of m results into stronger
-        shrinking. M is non-negative. 0 for no smoothing.
+        shrinking. M must be finite and non-negative. 0 for no smoothing.
     cols: list
         a list of columns to encode, if None, all string columns will be encoded.
     drop_invariant: bool
@@ -463,7 +466,12 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
                 'This SummaryEncoder instance is not fitted yet: '
                 'must train encoder before it can be used to transform data.'
             )
-        X, y = util.convert_inputs(X, y)
+        # Arraylike input has no column names. The inner encoders were fitted on the
+        # same columns, so they re-attach the fitted names and dtypes (GH #406).
+        columns = self.encoder_list[0]._transform_input_columns(X)
+        X, y = util.convert_inputs(X, y, columns=columns)
+        if columns is not None:
+            X = self.encoder_list[0]._restore_fitted_dtypes(X)
 
         orig_cols = X.columns
         transformed_df = X.copy()

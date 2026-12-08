@@ -215,7 +215,9 @@ class TestJamesSteinHardening(TestCase):
         """Default-model (independent) estimates match captured golden values.
 
         Locks _train_independent: the smoothing = i_var / (global_var + i_var)
-        * (unique_cnt - 3) / (unique_cnt - 1) shrinkage formula; mutants of
+        * (unique_cnt - 3) / (unique_cnt - 1) shrinkage formula, where i_var is
+        the squared standard error var(y) / count(y) of a category mean and
+        global_var is the variance of the category means; mutants of
         the operators and counts in that block shift the estimates away from
         these values.
         """
@@ -225,8 +227,34 @@ class TestJamesSteinHardening(TestCase):
              2.0, 1.0, 0.5, 1.0, 2.5, 3.0, 3.5, 2.0, 1.5, 2.5]
         )
         out = encoders.JamesSteinEncoder(model='independent').fit_transform(X, y)
-        expected = [1.89727955, 1.82409012, 1.48981647, 2.16617911, 2.6040536]
+        expected = [1.89712389, 1.82377049, 1.48892405, 2.16659233, 2.60429936]
         np.testing.assert_allclose(out['cat'], np.tile(expected, 4), atol=1e-6)
+
+    def test_independent_model_shrinks_small_categories_more(self):
+        """Categories with fewer observations are shrunk harder than larger ones.
+
+        Both categories share the same within-group variance, so only the
+        observation count differs. The independent model uses squared standard
+        errors (var / count), so the small category must move further towards
+        the prior than the large one.
+        """
+        rng = np.random.RandomState(0)
+        big = 3.0 + rng.normal(0, 1.0, size=2000)
+        small = 3.0 + rng.normal(0, 1.0, size=5)
+        fillers = [mu + rng.normal(0, 1.0, size=50) for mu in (0.0, 1.0, 2.0)]
+        X = pd.DataFrame({'cat': ['big'] * 2000 + ['small'] * 5
+                          + ['f1'] * 50 + ['f2'] * 50 + ['f3'] * 50})
+        y = pd.Series(np.concatenate([big, small] + fillers))
+        encoder = encoders.JamesSteinEncoder(cols=['cat'], model='independent')
+        out = encoder.fit_transform(X, y)['cat']
+        means = y.groupby(X['cat']).mean()
+        prior = y.mean()
+
+        def shrinkage(label):
+            estimate = out[X['cat'] == label].iloc[0]
+            return (means[label] - estimate) / (means[label] - prior)
+
+        self.assertLess(shrinkage('big'), shrinkage('small'))
 
     def test_pooled_model_golden_values(self):
         """Pooled-variance model estimates match captured golden values.
