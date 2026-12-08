@@ -7,7 +7,8 @@ import copy
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
-from sklearn.model_selection import StratifiedKFold
+from sklearn.model_selection import KFold, StratifiedKFold
+from sklearn.utils.multiclass import type_of_target
 
 import category_encoders as encoders
 from category_encoders import utils
@@ -204,8 +205,9 @@ class NestedCVWrapper(BaseEstimator, TransformerMixin):
         an instance of a supervised encoder.
 
     cv: int or sklearn cv Object
-        if an int is given, StratifiedKFold is used by default, where the int
-        is the number of folds.
+        if an int is given, it is the number of folds of a StratifiedKFold for
+        binary and multiclass targets, or of a KFold otherwise (for example
+        a continuous target).
         Test folds must include every input row exactly once. Splitters with
         missing or repeated test rows, such as TimeSeriesSplit or RepeatedKFold,
         are not supported.
@@ -306,9 +308,9 @@ class NestedCVWrapper(BaseEstimator, TransformerMixin):
         X, y = utils.convert_inputs(X, y)
 
         if isinstance(self.cv, int):
-            cv = StratifiedKFold(
-                n_splits=self.cv, shuffle=self.shuffle, random_state=self.random_state
-            )
+            # StratifiedKFold only splits class labels, so a continuous target gets KFold
+            splitter = StratifiedKFold if type_of_target(y) in ('binary', 'multiclass') else KFold
+            cv = splitter(n_splits=self.cv, shuffle=self.shuffle, random_state=self.random_state)
         else:
             cv = self.cv
 

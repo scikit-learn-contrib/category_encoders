@@ -14,11 +14,21 @@ from sklearn.pipeline import Pipeline
 @pytest.mark.parametrize(
     'updates', [{'cv': 2}, {'random_state': 5}, {'shuffle': False, 'random_state': None}]
 )
-def test_nested_cv_uses_updated_split_parameters(updates):
-    """Parameter updates control the actual out-of-fold training partitions."""
+@pytest.mark.parametrize(
+    ('target', 'splitter'), [('binary', StratifiedKFold), ('continuous', KFold)]
+)
+def test_nested_cv_uses_updated_split_parameters(updates, target, splitter):
+    """Parameter updates control the actual out-of-fold training partitions.
+
+    An integer cv stratifies class labels; StratifiedKFold rejects a continuous
+    target, so that one is split with KFold.
+    """
     rng = np.random.RandomState(8)
     X = pd.DataFrame({'cat': rng.choice(['a', 'b', 'c'], 36)})
-    y = pd.Series(rng.randint(0, 2, 36))
+    if target == 'binary':
+        y = pd.Series(rng.randint(0, 2, 36))
+    else:
+        y = pd.Series(rng.normal(size=36))
     wrapper = NestedCVWrapper(LeaveOneOutEncoder(), cv=3, random_state=7)
     wrapper.set_params(**updates)
     actual = wrapper.fit_transform(X, y)['cat'].to_numpy()
@@ -26,7 +36,7 @@ def test_nested_cv_uses_updated_split_parameters(updates):
     params = {'n_splits': 3, 'shuffle': True, 'random_state': 7}
     params.update({('n_splits' if key == 'cv' else key): val for key, val in updates.items()})
     expected = np.empty(len(X))
-    for train, valid in StratifiedKFold(**params).split(X, y):
+    for train, valid in splitter(**params).split(X, y):
         stats = y.iloc[train].groupby(X.iloc[train]['cat']).agg(['mean', 'count'])
         prior = y.iloc[train].mean()
         means = stats['mean'].where(stats['count'] > 1, prior)
