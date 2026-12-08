@@ -3,7 +3,7 @@ v.2.13.0
 
 * Fix: ``GrayEncoder`` codes the levels of an ordered pandas ``Categorical`` in
   their declared order, so neighbouring levels differ by one bit. It used to
-  sort the levels by label, which discarded the declared order.
+  sort the levels by label, which discarded the declared order (#596).
 
 * Fix: `CatBoostEncoder` now applies `handle_unknown` when unseen labels
   have a different type from fitted categories, instead of trying to cast them
