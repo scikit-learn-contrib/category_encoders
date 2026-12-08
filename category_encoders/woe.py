@@ -152,6 +152,11 @@ class WOEEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         self.regularization = regularization
 
     def _fit(self, X, y, **kwargs):
+        if not isinstance(self.regularization, util.NUMERIC_SCALARS) or not (
+            0 <= self.regularization < float('inf')
+        ):
+            raise ValueError('regularization must be a finite non-negative number')
+
         # The label must be binary with values {0,1}
         y = pd.Series(y)
         util.validate_binary_target(y)
