@@ -150,6 +150,11 @@ v.2.13.0
   count, so large categories could be shrunk harder than small ones (#584).
 * Docs: corrected the source installation and lean-install examples (#540).
 
+* Fix: ``CountEncoder`` with ``handle_missing='return_nan'`` no longer treats
+  missing values as unknown labels. With ``handle_unknown='error'`` it raised
+  during ``fit`` on any data containing a missing value; with
+  ``handle_unknown='value'`` unseen labels were returned as NaN instead of 0.
+
 v.2.11.2
 ========
 
