@@ -182,3 +182,15 @@ def test_cat_boost_unknown_after_fitting_integers(handle_unknown, expected, know
             encoder.transform(X_test)
     else:
         np.testing.assert_allclose(encoder.transform(X_test)['col'], [5 / 3, expected, 3.0])
+
+
+@pytest.mark.parametrize('sigma', [float('nan'), float('inf'), -0.1, 'invalid'])
+def test_cat_boost_invalid_sigma(sigma):
+    """sigma must be finite and non-negative; NaN/inf silently poison output."""
+    X = pd.DataFrame({'col1': ['A', 'B', 'A', 'B']})
+    y = pd.Series([1.0, 0.0, 1.0, 0.0])
+    enc = encoders.CatBoostEncoder(sigma=sigma)
+    with pytest.raises(
+        ValueError, match='sigma must be a finite non-negative number'
+    ):
+        enc.fit(X, y)

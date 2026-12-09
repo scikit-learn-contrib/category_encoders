@@ -319,3 +319,15 @@ class TestCategoricalMissingValues(TestCase):
                     unknown = 4.0 if policy == 'value' else np.nan
                     expected = pd.DataFrame({'x': [unknown, 2.0, 4.0]})
                     pd.testing.assert_frame_equal(encoder.transform(query), expected)
+
+    def test_invalid_sigma(self):
+        """sigma must be finite and non-negative; NaN/inf silently poison output."""
+        X = pd.DataFrame({'col1': ['A', 'B', 'A', 'B']})
+        y = pd.Series([1.0, 0.0, 1.0, 0.0])
+        for sigma in (float('nan'), float('inf'), -0.1, 'invalid'):
+            with self.subTest(sigma=sigma):
+                enc = encoders.LeaveOneOutEncoder(sigma=sigma)
+                with self.assertRaisesRegex(
+                    ValueError, 'sigma must be a finite non-negative number'
+                ):
+                    enc.fit(X, y)
