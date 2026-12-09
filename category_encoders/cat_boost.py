@@ -162,6 +162,9 @@ class CatBoostEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
         self.a = a
 
     def _fit(self, X, y, **kwargs):
+        if not isinstance(self.a, util.NUMERIC_SCALARS) or not 0 < self.a < float('inf'):
+            raise ValueError('a must be a finite positive number')
+
         X = X.copy(deep=True)
         self._mean = y.mean()
         self.mapping = {col: self._fit_column_map(X[col], y) for col in self.cols}

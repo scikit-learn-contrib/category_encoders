@@ -182,3 +182,12 @@ def test_cat_boost_unknown_after_fitting_integers(handle_unknown, expected, know
             encoder.transform(X_test)
     else:
         np.testing.assert_allclose(encoder.transform(X_test)['col'], [5 / 3, expected, 3.0])
+
+
+@pytest.mark.parametrize('a', [0, -1, -0.5, np.nan, np.inf])
+def test_cat_boost_invalid_a(a):
+    X = pd.DataFrame({'col': ['a', 'a', 'b', 'b']})
+    y = pd.Series([1.0, 1.0, 0.0, 0.0])
+    encoder = encoders.CatBoostEncoder(cols=['col'], a=a)
+    with pytest.raises(ValueError, match='a must be a finite positive number'):
+        encoder.fit(X, y)
