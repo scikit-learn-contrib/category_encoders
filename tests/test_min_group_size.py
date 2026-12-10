@@ -10,6 +10,7 @@ from unittest import TestCase
 import category_encoders as encoders
 import numpy as np
 import pandas as pd
+import pytest
 from category_encoders.utils import build_min_group_map
 from sklearn.base import clone
 
@@ -280,6 +281,165 @@ class TestMinGroupSizeBase(TestCase):
                 with self.assertRaises(ValueError) as ctx:
                     encoders.TargetEncoder(**kwargs).fit(X_LUMP[['cat']], Y_LUMP)
                 self.assertEqual(message, str(ctx.exception))
+
+
+def _missing_group_frame(missing=np.nan, dtype='object'):
+    """Build a frame with two rare categories and one missing value."""
+    return pd.DataFrame({'cat': pd.Series(['A'] * 5 + ['B', 'C', missing], dtype=dtype)})
+
+
+@pytest.mark.parametrize('combine_nan', [None, True, False])
+@pytest.mark.parametrize(
+    ('missing', 'dtype'),
+    [
+        pytest.param(None, 'object', id='none'),
+        pytest.param(np.nan, 'object', id='nan'),
+        pytest.param(pd.NA, 'object', id='pd-na'),
+        pytest.param(np.nan, 'category', id='categorical'),
+    ],
+)
+def test_target_lumping_preserves_missing_policy(combine_nan, missing, dtype):
+    """Missing rows keep NaN output and contribute only to the global prior."""
+    X = _missing_group_frame(missing, dtype)
+    y = [0, 0, 0, 0, 0, 0, 2, 10]
+    enc = encoders.TargetEncoder(
+        min_group_size=2,
+        combine_min_nan_groups=combine_nan,
+        handle_missing='return_nan',
+        min_samples_leaf=2,
+        smoothing=1,
+    )
+    out = enc.fit_transform(X, y)['cat']
+
+    # The pooled mean is 1 and the global mean is 1.5. Two pooled rows give
+    # exactly 0.5 weight to each when min_samples_leaf=2.
+    np.testing.assert_allclose(out.iloc[5:], [1.25, 1.25, np.nan])
+    assert enc.min_group_lumping_ == {'cat': {'B': 'B_C', 'C': 'B_C'}}
+
+
+@pytest.mark.parametrize('combine_nan', [None, True, False])
+@pytest.mark.parametrize(
+    ('handle_missing', 'missing_row'),
+    [('return_nan', [np.nan, np.nan]), ('ignore', [0, 0]), ('indicator', [0, 0, 1])],
+)
+def test_one_hot_lumping_preserves_missing_policy(combine_nan, handle_missing, missing_row):
+    """A missing row receives the requested one-hot encoding."""
+    out = encoders.OneHotEncoder(
+        min_group_size=2,
+        combine_min_nan_groups=combine_nan,
+        handle_missing=handle_missing,
+        use_cat_names=True,
+    ).fit_transform(_missing_group_frame())
+
+    expected_columns = ['cat_A', 'cat_B_C']
+    rare_row = [0, 1]
+    if handle_missing == 'indicator':
+        expected_columns.append('cat_nan')
+        rare_row.append(0)
+    assert out.columns.tolist() == expected_columns
+    np.testing.assert_array_equal(out.iloc[5:].to_numpy(), [rare_row, rare_row, missing_row])
+
+
+@pytest.mark.parametrize('combine_nan', [None, True, False])
+def test_rank_hot_lumping_keeps_missing_rows_zero(combine_nan):
+    """Ignoring a missing row leaves all its rank-hot columns at zero."""
+    out = encoders.RankHotEncoder(
+        min_group_size=2,
+        combine_min_nan_groups=combine_nan,
+        handle_missing='ignore',
+        use_cat_names=True,
+    ).fit_transform(_missing_group_frame())
+
+    assert out.columns.tolist() == ['cat_A', 'cat_B_C']
+    np.testing.assert_array_equal(out.iloc[5:].to_numpy(), [[1, 1], [1, 1], [0, 0]])
+
+
+@pytest.mark.parametrize('combine_nan', [None, True, False])
+@pytest.mark.parametrize(
+    ('encoder', 'rare_row', 'indicator_row'),
+    [
+        (encoders.BaseNEncoder, [1, 0], [1, 1]),
+        (encoders.BinaryEncoder, [1, 0], [1, 1]),
+        (encoders.GrayEncoder, [1, 1], [1, 0]),
+    ],
+)
+@pytest.mark.parametrize('handle_missing', ['return_nan', 'indicator'])
+def test_digit_lumping_preserves_missing_policy(
+    combine_nan, encoder, rare_row, indicator_row, handle_missing
+):
+    """Missing rows get their own digit code or NaNs, depending on the strategy."""
+    out = encoder(
+        min_group_size=2, combine_min_nan_groups=combine_nan, handle_missing=handle_missing
+    ).fit_transform(_missing_group_frame())
+
+    missing_row = indicator_row if handle_missing == 'indicator' else [np.nan, np.nan]
+    np.testing.assert_array_equal(out.iloc[5:].to_numpy(), [rare_row, rare_row, missing_row])
+
+
+@pytest.mark.parametrize('combine_nan', [None, True, False])
+def test_ordinal_and_count_keep_one_rare_category_separate_from_missing(combine_nan):
+    """A single rare category stays on its own when missing output is NaN."""
+    X = pd.DataFrame({'cat': ['A'] * 5 + ['B', np.nan]})
+    probe = X.iloc[[0, 5, 6]]
+    kwargs = {
+        'min_group_size': 2,
+        'combine_min_nan_groups': combine_nan,
+        'handle_missing': 'return_nan',
+    }
+    ordinal = encoders.OrdinalEncoder(**kwargs).fit(X)
+    count = encoders.CountEncoder(**kwargs).fit(X)
+
+    ordinal_out = ordinal.transform(probe)
+    count_out = count.transform(probe)
+    np.testing.assert_array_equal(count_out['cat'], [5, 1, np.nan])
+    np.testing.assert_array_equal(ordinal_out['cat'], [1, 2, np.nan])
+    assert ordinal.inverse_transform(ordinal_out).loc[5, 'cat'] == 'B'
+
+
+@pytest.mark.parametrize('combine_nan', [None, True, False, 'force'])
+def test_ordinal_lumping_rejects_missing_values(combine_nan):
+    """Null inputs raise during fit and transform even when they are rare."""
+    X = _missing_group_frame()
+    enc = encoders.OrdinalEncoder(
+        min_group_size=2, combine_min_nan_groups=combine_nan, handle_missing='error'
+    )
+
+    with pytest.raises(ValueError, match='cannot contain null'):
+        enc.fit(X)
+    enc.fit(X.iloc[:-1])
+    with pytest.raises(ValueError, match='cannot contain null'):
+        enc.transform(X)
+
+
+@pytest.mark.parametrize('handle_missing', ['ignore', 'indicator'])
+def test_one_hot_force_lumps_missing_values(handle_missing):
+    """An explicit force setting folds missing groups even above the threshold."""
+    X = pd.DataFrame({'cat': ['A'] * 5 + ['B', 'C'] + [np.nan] * 3})
+    out = encoders.OneHotEncoder(
+        min_group_size=2,
+        combine_min_nan_groups='force',
+        handle_missing=handle_missing,
+        use_cat_names=True,
+    ).fit_transform(X)
+
+    np.testing.assert_array_equal(out['cat_B_C_nan'].iloc[5:], [1, 1, 1, 1, 1])
+
+
+@pytest.mark.parametrize('missing_count', [1, 3])
+@pytest.mark.parametrize('combine_nan', [None, True, False, 'force'])
+def test_ordinal_value_preserves_missing_lumping_options(combine_nan, missing_count):
+    """Value mode keeps its default, opt-out, and force behavior."""
+    X = pd.DataFrame({'cat': ['A'] * 5 + ['B', 'C'] + [np.nan] * missing_count})
+    enc = encoders.OrdinalEncoder(
+        min_group_size=2, combine_min_nan_groups=combine_nan, handle_missing='value'
+    )
+    decoded = enc.inverse_transform(enc.fit_transform(X))['cat']
+
+    if combine_nan == 'force' or (combine_nan is not False and missing_count == 1):
+        assert decoded.iloc[5:].tolist() == ['B_C_nan'] * (2 + missing_count)
+    else:
+        assert decoded.iloc[5:7].tolist() == ['B_C', 'B_C']
+        assert decoded.iloc[7:].isna().all()
 
 
 class TestCountEncoderOptOut(TestCase):
