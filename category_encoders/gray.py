@@ -138,7 +138,7 @@ class GrayEncoder(BaseNEncoder):
             bin_mapping = col_to_encode['mapping']
             n_cols_out = bin_mapping.shape[1]
             null_cond = (bin_mapping.index < 0) | (bin_mapping.isna().all(axis=1))
-            map_null = bin_mapping[null_cond]
+            map_null = bin_mapping[null_cond].copy()
             map_non_null = bin_mapping[~null_cond].copy()
             ordinal_mapping = [m for m in self.ordinal_encoder.mapping if m.get('col') == col]
             if len(ordinal_mapping) != 1:
@@ -159,6 +159,14 @@ class GrayEncoder(BaseNEncoder):
             gray_encoding = pd.DataFrame(
                 data=gray_encoding, index=map_non_null.index, columns=bin_mapping.columns
             )
+            for sentinel, strategy in (
+                (utils.UNKNOWN_SENTINEL, self.handle_unknown),
+                (utils.MISSING_SENTINEL, self.handle_missing),
+            ):
+                if strategy == 'indicator' and sentinel in map_null.index:
+                    # BaseN assigns one-based codes in mapping row order.
+                    code = bin_mapping.index.get_loc(sentinel) + 1
+                    map_null.loc[sentinel] = self.gray_code(code, n_cols_out)
             gray_encoding = pd.concat([gray_encoding, map_null])
             gray_mapping.append({'col': col, 'mapping': gray_encoding})
         self.mapping = gray_mapping
