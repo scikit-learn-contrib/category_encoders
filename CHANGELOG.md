@@ -1,6 +1,13 @@
 v.2.13.0
 ========
 
+* Fix: ``RankHotEncoder.inverse_transform`` accepts arraylike input after a
+  DataFrame fit. It called ``X_in.copy(deep=True)`` on whatever it was handed, so
+  an ndarray raised ``TypeError: copy() got an unexpected keyword argument
+  'deep'`` even though ``transform`` accepts arraylike input. Arraylike input is
+  now named positionally with the fitted output columns, matching the other
+  encoders (GH #406).
+
 * Fix: ``MultiHotEncoder`` now reserves passthrough column names during fitting
   and appends ``#`` suffixes in both naming modes to avoid generating duplicate
   column labels or failing with ``drop_invariant=True`` (#586).

@@ -247,24 +247,35 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         X_ = pd.concat([encoded, X], axis=1)
         return X_
 
-    def inverse_transform(self, X_in: pd.DataFrame) -> pd.DataFrame:
+    def inverse_transform(self, X_in: util.X_type) -> pd.DataFrame:
         """Inverse transformation.
 
         This takes encoded data and gives back non-encoded data.
 
         Parameters
         ----------
-        X_in: data frame with rank-hot-encoded data.
+        X_in: array-like, shape = [n_samples, n_features]
+            rank-hot-encoded data. Arraylike input carries no column names, so the
+            fitted output names are re-attached positionally, the same way
+            ``transform`` names arraylike input.
 
         Returns
         -------
         non-encoded data as a data frame.
 
         """
-        X = X_in.copy(deep=True)
-        cols = X.columns.tolist()
         if self._dim is None:
             raise ValueError('Must train encoder before it can be used to inverse_transform data')
+
+        expected_width = len(self.feature_names_out_)
+        shape = getattr(X_in, 'shape', None)
+        if shape is not None and len(shape) == 2 and shape[1] != expected_width:
+            raise ValueError(f'Unexpected input dimension {shape[1]}, expected {expected_width}')
+
+        # unite the input into a DataFrame and deep-copy it; a plain ndarray has no
+        # column names, so the fitted output names are re-attached positionally (GH #406)
+        X = util.convert_input(X_in, columns=self.feature_names_out_, deep=True)
+        cols = X.columns.tolist()
 
         for switch, ordinal_mapping in zip(
             self.mapping, self.ordinal_encoder.category_mapping, strict=False

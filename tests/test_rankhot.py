@@ -222,3 +222,28 @@ class TestRankHotHardening(TestCase):
         encoded = enc.transform(df.iloc[:0])
         self.assertEqual(len(encoded), 0)
         self.assertListEqual(list(encoded.columns), list(expected_columns))
+
+    def test_inverse_transform_accepts_arraylike_input(self):
+        """inverse_transform accepts an ndarray after a DataFrame fit (GH #406 pattern).
+
+        It used to call ``X_in.copy(deep=True)`` on whatever it was handed, so a
+        plain ndarray raised ``TypeError: copy() got an unexpected keyword
+        argument 'deep'`` even though ``transform`` accepts arraylike input.
+        """
+        df = pd.DataFrame(
+            {'a': ['x', 'y', 'z', 'x'], 'b': ['p', 'q', 'p', 'r'], 'keep': [1.0, 2.0, 3.0, 4.0]}
+        )
+        enc = encoders.RankHotEncoder(cols=['a', 'b'])
+        encoded = enc.fit_transform(df)
+        from_frame = enc.inverse_transform(encoded)
+        from_array = enc.inverse_transform(encoded.to_numpy())
+        pd.testing.assert_frame_equal(from_frame, from_array)
+        pd.testing.assert_frame_equal(from_array[['a', 'b']], df[['a', 'b']])
+
+    def test_inverse_transform_arraylike_wrong_width_raises(self):
+        """Arraylike input with the wrong number of columns reports the expected width."""
+        df = pd.DataFrame({'a': ['x', 'y', 'z', 'x']})
+        enc = encoders.RankHotEncoder()
+        encoded = enc.fit_transform(df)
+        with self.assertRaisesRegex(ValueError, 'Unexpected input dimension'):
+            enc.inverse_transform(encoded.to_numpy()[:, :-1])
