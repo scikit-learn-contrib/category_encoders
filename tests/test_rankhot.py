@@ -71,6 +71,78 @@ class TestRankHotEncoder(TestCase):
             columns=['city_1', 'city_2'],
         )
         expected_out_test = pd.DataFrame(
+from unittest import TestCase
+
+import category_encoders as encoders
+import numpy as np
+import pandas as pd
+
+import tests.helpers as th
+
+np_X = th.create_array(n_rows=100)
+np_X_t = th.create_array(n_rows=50, extras=True)
+np_y = np.random.randn(np_X.shape[0]) > 0.5
+np_y_t = np.random.randn(np_X_t.shape[0]) > 0.5
+X = th.create_dataset(n_rows=100)
+X_t = th.create_dataset(n_rows=50, extras=True)
+y = pd.DataFrame(np_y)
+y_t = pd.DataFrame(np_y_t)
+
+
+class TestRankHotEncoder(TestCase):
+    """Tests for the RankHotEncoder."""
+
+    def test_handle_nan_value(self):
+        """Test that the NaN values are handled correctly."""
+        # @ToDo this test rather checks the behaviour of handle_unknown than handle_missing.
+        enc = encoders.RankHotEncoder(handle_unknown='value', cols=['none'])
+        enc.fit(X)
+        t_f = enc.transform(X)
+        inv_tf = enc.inverse_transform(t_f)
+        self.assertEqual(t_f.shape[1] - (X.shape[1] - 1), len(X.none.unique()))
+        self.assertTupleEqual(inv_tf.shape, X.shape)
+
+    def test_handle_pandas_categorical(self):
+        """Test that the RankHotEncoder works with pandas Categorical data."""
+        enc = encoders.RankHotEncoder(cols=['categorical'])
+        enc.fit(X)
+        t_f = enc.transform(X)
+        inv_tf = enc.inverse_transform(t_f)
+        self.assertEqual(t_f.shape[1] - (X.shape[1] - 1), len(X.categorical.unique()))
+        self.assertTupleEqual(inv_tf.shape, X.shape)
+
+    def test_na_categorical(self):
+        """Test also NAs on pandas categorical are handled correctly."""
+        enc = encoders.RankHotEncoder(handle_unknown='value', cols=['na_categorical'])
+        enc.fit(X)
+        t_f = enc.transform(X)
+        inv_tf = enc.inverse_transform(t_f)
+        self.assertTupleEqual(inv_tf.shape, X.shape)
+
+    def test_unknown_value(self):
+        """Test that the extra columns are handled correctly."""
+        train = pd.DataFrame({'city': ['chicago', 'st louis', 'chicago', 'st louis']})
+        test = pd.DataFrame({'city': ['chicago', 'los angeles']})
+        enc = encoders.RankHotEncoder(handle_unknown='value')
+        train_out = enc.fit_transform(train)
+        expected_mapping = pd.DataFrame(
+            [
+                [1, 0],
+                [1, 1],
+            ],
+            columns=['city_1', 'city_2'],
+            index=[1, 2],
+        )
+        expected_out_train = pd.DataFrame(
+            [
+                [1, 0],
+                [1, 1],
+                [1, 0],
+                [1, 1],
+            ],
+            columns=['city_1', 'city_2'],
+        )
+        expected_out_test = pd.DataFrame(
             [
                 [1, 0],
                 [0, 0],
@@ -222,3 +294,28 @@ class TestRankHotHardening(TestCase):
         encoded = enc.transform(df.iloc[:0])
         self.assertEqual(len(encoded), 0)
         self.assertListEqual(list(encoded.columns), list(expected_columns))
+
+    def test_inverse_transform_accepts_arraylike_input(self):
+        """inverse_transform accepts an ndarray after a DataFrame fit (GH #406 pattern).
+
+        It used to call ``X_in.copy(deep=True)`` on whatever it was handed, so a
+        plain ndarray raised ``TypeError: copy() got an unexpected keyword
+        argument 'deep'`` even though ``transform`` accepts arraylike input.
+        """
+        df = pd.DataFrame(
+            {'a': ['x', 'y', 'z', 'x'], 'b': ['p', 'q', 'p', 'r'], 'keep': [1.0, 2.0, 3.0, 4.0]}
+        )
+        enc = encoders.RankHotEncoder(cols=['a', 'b'])
+        encoded = enc.fit_transform(df)
+        from_frame = enc.inverse_transform(encoded)
+        from_array = enc.inverse_transform(encoded.to_numpy())
+        pd.testing.assert_frame_equal(from_frame, from_array)
+        pd.testing.assert_frame_equal(from_array[['a', 'b']], df[['a', 'b']])
+
+    def test_inverse_transform_arraylike_wrong_width_raises(self):
+        """Arraylike input with the wrong number of columns reports the expected width."""
+        df = pd.DataFrame({'a': ['x', 'y', 'z', 'x']})
+        enc = encoders.RankHotEncoder()
+        encoded = enc.fit_transform(df)
+        with self.assertRaisesRegex(ValueError, 'Unexpected input dimension'):
+            enc.inverse_transform(encoded.to_numpy()[:, :-1])
