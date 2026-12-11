@@ -194,7 +194,8 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         self.hash_method = hash_method
 
     def _fit(self, X, y=None, **kwargs):
-        pass
+        if not isinstance(self.n_components, (int, np.integer)) or self.n_components < 1:
+            raise ValueError('n_components must be a positive integer')
 
     def _transform(self, X, override_return_df=False):
         """Perform the transformation to new categorical data.
