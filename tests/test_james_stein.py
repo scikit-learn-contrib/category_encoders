@@ -217,7 +217,8 @@ class TestJamesSteinHardening(TestCase):
         Locks _train_independent: the smoothing = i_var / (global_var + i_var)
         * (unique_cnt - 3) / (unique_cnt - 1) shrinkage formula, where i_var is
         the squared standard error var(y) / count(y) of a category mean and
-        global_var is the variance of the category means; mutants of
+        global_var is the variance of the category means minus the mean of
+        i_var; mutants of
         the operators and counts in that block shift the estimates away from
         these values.
         """
@@ -227,8 +228,29 @@ class TestJamesSteinHardening(TestCase):
              2.0, 1.0, 0.5, 1.0, 2.5, 3.0, 3.5, 2.0, 1.5, 2.5]
         )
         out = encoders.JamesSteinEncoder(model='independent').fit_transform(X, y)
-        expected = [1.89712389, 1.82377049, 1.48892405, 2.16659233, 2.60429936]
+        expected = [1.92401961, 1.86157025, 1.66741877, 2.11390102, 2.36148649]
         np.testing.assert_allclose(out['cat'], np.tile(expected, 4), atol=1e-6)
+
+    def test_independent_model_matches_james_stein_for_equal_counts(self):
+        """Equal counts and variances reduce the independent model to James-Stein.
+
+        The shrinkage factor is then B = (k - 3) * V / SSE. The variance of the
+        observed category means includes their sampling noise V, so it has to be
+        removed before it is used as the variance of the true means. Otherwise
+        the shrinkage is too weak.
+        """
+        means = np.array([0.0, 0.3, 0.6, 0.9, 1.2, 1.5])
+        deviations = np.array([-1.0, -0.5, 0.5, 1.0])
+        X = pd.DataFrame({'cat': np.repeat(list('abcdef'), len(deviations))})
+        y = pd.Series(np.concatenate([m + deviations for m in means]))
+        out = encoders.JamesSteinEncoder(model='independent').fit_transform(X, y)['cat']
+
+        k = len(means)
+        V = np.var(deviations, ddof=1) / len(deviations)
+        prior = means.mean()
+        B = (k - 3) * V / ((means - prior) ** 2).sum()
+        expected = prior + (1 - B) * (means - prior)
+        np.testing.assert_allclose(out.values[:: len(deviations)], expected, atol=1e-10)
 
     def test_independent_model_shrinks_small_categories_more(self):
         """Categories with fewer observations are shrunk harder than larger ones.
