@@ -1,3 +1,9 @@
+Unreleased
+==========
+
+* Fix: ``NestedCVWrapper.fit_transform`` now supports encoders with
+  ``return_df=False``, preserving input row order for NumPy output.
+
 v.2.13.0
 ========
 
