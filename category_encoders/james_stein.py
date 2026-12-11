@@ -333,8 +333,10 @@ class JamesSteinEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
             # Squared standard error of each category mean: SE^2 = var(y) / count(y).
             # When we do not have more than 1 sample, assume 0 variance
             i_var = stats['var'].fillna(0) / stats['count']
-            # Between-group variance of the category means
-            global_var = stats['mean'].var()
+            # Variance of the true category means. The observed category means also
+            # carry their sampling noise, so the average squared standard error is
+            # subtracted (Morris, 1983, Equation 1.20).
+            global_var = max(stats['mean'].var() - i_var.mean(), 0.0)
             unique_cnt = len(X[col].unique())
 
             # See: Parametric Empirical Bayes Inference: Theory and Applications (Morris, 1983)

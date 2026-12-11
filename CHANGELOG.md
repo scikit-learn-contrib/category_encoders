@@ -152,6 +152,12 @@ v.2.13.0
   count) and the between-group variance of the category means, as described in
   its docstring. Previously the shrinkage did not depend on the observation
   count, so large categories could be shrunk harder than small ones (#584).
+* Fix: the ``independent`` model of ``JamesSteinEncoder`` now subtracts the mean
+  squared standard error from the variance of the observed category means before
+  using it as the variance of the true means (Morris, 1983, Equation 1.20). The
+  observed means include their sampling noise, so the shrinkage was too weak:
+  when all categories share one mean, the encoder kept about half of the noise.
+  With equal counts the model now matches the James-Stein estimator.
 * Docs: corrected the source installation and lean-install examples (#540).
 
 v.2.11.2
