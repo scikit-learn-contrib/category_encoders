@@ -249,3 +249,23 @@ class TestWeightOfEvidenceEncoder(TestCase):
 
         expected = pd.Series([0.5108256237659906, 0], name=0)
         pd.testing.assert_series_equal(expected, result[0])
+
+    def test_regularization_must_be_finite_and_non_negative(self):
+        """Negative or non-finite regularization silently yields NaN encodings.
+
+        The regularized rates are (sum + r) / (total + 2r); r < 0 can make a
+        rate negative or zero, so log(rate ratio) is NaN, and r = NaN/inf
+        propagates NaN to every category. r = 0 stays allowed (documented:
+        it may encounter division by zero for pure categories).
+        """
+        X = pd.DataFrame({'cat': ['a', 'a', 'b', 'b'] * 5})
+        y = [1, 0, 0, 1] * 5
+        for regularization in (-1, -0.5, float('nan'), float('inf')):
+            with (
+                self.subTest(regularization=regularization),
+                self.assertRaisesRegex(ValueError, 'regularization'),
+            ):
+                encoders.WOEEncoder(cols=['cat'], regularization=regularization).fit(X, y)
+
+        result = encoders.WOEEncoder(cols=['cat'], regularization=0).fit_transform(X, y)
+        self.assertFalse(result['cat'].isna().any())

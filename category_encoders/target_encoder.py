@@ -217,6 +217,15 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         return min_tuple_size == max_tuple_size, min_tuple_size
 
     def _fit(self, X: util.X_type, y: util.y_type, **kwargs) -> None:
+        if not isinstance(self.smoothing, util.NUMERIC_SCALARS) or not (
+            0 < self.smoothing < float('inf')
+        ):
+            raise ValueError('smoothing must be a finite positive number')
+        if not isinstance(self.min_samples_leaf, util.NUMERIC_SCALARS) or not (
+            0 <= self.min_samples_leaf < float('inf')
+        ):
+            raise ValueError('min_samples_leaf must be a finite non-negative number')
+
         inverted_hierarchy, self.hierarchy_depth = self._generate_inverted_hierarchy()
         if isinstance(inverted_hierarchy, dict):
             X_hier = pd.DataFrame()

@@ -571,3 +571,41 @@ class TestTargetEncoder(TestCase):
 
         # Compare the results
         np.testing.assert_array_almost_equal(encoder_values, columntransformer_encoder_values, decimal=4)
+
+
+class TestTargetEncoderParameterValidation(TestCase):
+    """Invalid smoothing / min_samples_leaf values are rejected at fit time.
+
+    The blend weight is expit((n - min_samples_leaf) / smoothing), so a
+    negative smoothing inverts the shrinkage (large categories are pulled
+    toward the prior more than small ones) and a NaN in either parameter
+    silently turns every encoded value into NaN.
+    """
+
+    def setUp(self):
+        """Set up the test case."""
+        self.train = pd.DataFrame({'city': ['chicago', 'denver', 'chicago', 'denver']})
+        self.target = [1, 0, 1, 0]
+
+    def test_smoothing_must_be_finite_and_positive(self):
+        """Non-positive or non-finite smoothing is rejected."""
+        for smoothing in (0, -5, float('nan'), float('inf')):
+            with self.subTest(smoothing=smoothing):
+                with self.assertRaisesRegex(ValueError, 'smoothing'):
+                    encoders.TargetEncoder(smoothing=smoothing).fit(self.train, self.target)
+
+    def test_min_samples_leaf_must_be_finite_and_non_negative(self):
+        """Negative or non-finite min_samples_leaf is rejected."""
+        for min_samples_leaf in (-1, float('nan'), float('inf')):
+            with self.subTest(min_samples_leaf=min_samples_leaf):
+                with self.assertRaisesRegex(ValueError, 'min_samples_leaf'):
+                    encoders.TargetEncoder(min_samples_leaf=min_samples_leaf).fit(
+                        self.train, self.target
+                    )
+
+    def test_valid_parameters_still_fit(self):
+        """Boundary-valid parameters still fit and produce no NaNs."""
+        result = encoders.TargetEncoder(min_samples_leaf=0, smoothing=1).fit_transform(
+            self.train, self.target
+        )
+        self.assertFalse(result['city'].isna().any())
