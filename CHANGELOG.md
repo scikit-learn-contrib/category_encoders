@@ -1,6 +1,11 @@
 v.2.13.0
 ========
 
+* Fix: ``LeaveOneOutEncoder`` and ``CatBoostEncoder`` encode ``None`` and ``pd.NA``
+  in an object column with the statistics of the missing category learned at fit
+  time when the fitted labels are numeric. ``transform`` returned NaN for these
+  rows, and ``LeaveOneOutEncoder.fit_transform`` gave them the global mean.
+
 * Fix: ``MultiHotEncoder`` now reserves passthrough column names during fitting
   and appends ``#`` suffixes in both naming modes to avoid generating duplicate
   column labels or failing with ``drop_invariant=True`` (#586).
