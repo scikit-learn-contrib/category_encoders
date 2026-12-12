@@ -134,7 +134,11 @@ class PolynomialWrapper(BaseEstimator, TransformerMixin):
             encoded = feature_encoder.transform(X, y_transform)
 
             # decorate the encoded features with the label class suffix
-            new_features = encoded[feature_encoder.cols]
+            # Each binary target can drop a different set of invariant columns.
+            retained = [
+                col for col in feature_encoder.cols if col not in feature_encoder.invariant_cols
+            ]
+            new_features = encoded[retained]
             new_features.columns = [
                 str(column) + '_' + class_name for column in new_features.columns
             ]
