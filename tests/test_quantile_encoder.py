@@ -163,6 +163,27 @@ class TestSummaryEncoder(unittest.TestCase):
                 summary_results[col_name].values,
             )
 
+    def test_quantile_names_colliding_with_passthrough_columns(self):
+        """Neither the first nor a later quantile should shadow an existing feature."""
+        X = pd.DataFrame(
+            {
+                'city': ['a', 'a', 'b', 'b'],
+                'city_25': [8, 9, 8, 7],
+                'city_25#': [101, 102, 103, 104],
+                'city_75': [10, 20, 30, 40],
+            },
+            index=[3, 1, 3, 2],
+        )
+        expected = X.drop(columns='city')
+        expected.insert(0, 'city_25##', [1.0, 1.0, 5.0, 5.0])
+        expected.insert(1, 'city_75#', [3.0, 3.0, 7.0, 7.0])
+        encoder = encoders.SummaryEncoder(cols=['city'], m=0)
+        result = encoder.fit_transform(X, [0, 4, 4, 8])
+
+        pd.testing.assert_frame_equal(result, expected)
+        np.testing.assert_array_equal(encoder.get_feature_names_out(), expected.columns)
+        pd.testing.assert_frame_equal(encoder.transform(X.iloc[::-1]), expected.iloc[::-1])
+
     def test_set_output(self):
         """SummaryEncoder supports set_output, also inside scikit-learn compositions."""
         X = self.df.assign(num=np.arange(len(self.df), dtype=float))

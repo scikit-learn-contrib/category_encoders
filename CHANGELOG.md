@@ -1,3 +1,9 @@
+Unreleased
+==========
+
+* Fix: ``SummaryEncoder`` preserves both quantile features and passthrough
+  columns when their names overlap, appending ``#`` to generated names as needed.
+
 v.2.13.0
 ========
 
