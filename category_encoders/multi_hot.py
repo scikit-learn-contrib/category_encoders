@@ -72,10 +72,10 @@ class MultiHotEncoder(util.UnsupervisedTransformerMixin, util.BaseEncoder):
         Must be a non-empty string and must not occur inside a single item.
     use_cat_names: bool
         if True, the seen item values will be included in the encoded column
-        names (e.g. ``city_paris``); collisions are suffixed with '#' until the
-        names are unique across encoded columns. If False, columns are named
-        by order of first appearance (e.g. ``city_1``), which keeps the names
-        stable under category relabeling.
+        names (e.g. ``city_paris``). If False, columns are named by order of
+        first appearance (e.g. ``city_1``), which keeps the names stable under
+        category relabeling. In both modes, generated names get a '#' suffix
+        as needed to avoid collisions with generated or passthrough columns.
 
     Example
     -------
@@ -120,7 +120,7 @@ class MultiHotEncoder(util.UnsupervisedTransformerMixin, util.BaseEncoder):
     def _fit(self, X, y=None, **kwargs):
         if not isinstance(self.delimiter, str) or not self.delimiter:
             raise ValueError(f'delimiter must be a non-empty string, got {self.delimiter!r}')
-        used_names: set[str] = set()
+        used_names: set[str] = set(X.columns).difference(self.cols)
         self.mapping = [self._fit_column(X[col], col, used_names) for col in self.cols]
 
     def _fit_column(self, values: pd.Series, col: str, used_names: set[str]) -> dict:
@@ -173,10 +173,9 @@ class MultiHotEncoder(util.UnsupervisedTransformerMixin, util.BaseEncoder):
         }
 
     def _column_name(self, col: str, suffix: str, position: int, used_names: set[str]) -> str:
-        """Build one output column name, deduplicating collisions for item names."""
-        if not self.use_cat_names:
-            return f'{col}_{position + 1}'
-        return util.get_unique_column_name(f'{col}_{suffix}', used_names)
+        """Build a unique output column name."""
+        name = f'{col}_{suffix}' if self.use_cat_names else f'{col}_{position + 1}'
+        return util.get_unique_column_name(name, used_names)
 
     def _split_cell(self, cell: object) -> list[str]:
         """Split one cell into its non-empty, whitespace-stripped items."""

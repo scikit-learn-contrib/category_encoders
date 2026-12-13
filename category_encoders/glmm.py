@@ -232,6 +232,9 @@ class GLMMEncoder( util.SupervisedTransformerMixin ,util.BaseEncoder):
         if self.binomial_target is None:
             if len(y.unique()) <= 2:
                 binomial_target = True
+                # The binomial model needs {0, 1}: code the larger label as 1, like the
+                # label encoding of a non-numeric target, so that e.g. {1, 2} also works.
+                y = (y == y.max()).astype(float)
             else:
                 binomial_target = False
         else:

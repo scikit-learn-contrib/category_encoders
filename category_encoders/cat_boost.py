@@ -185,6 +185,9 @@ class CatBoostEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
 
             unique_train = colmap.index
             is_nan = X[col].isna()
+            if X[col].dtype == object:
+                # None and pd.NA must find the NaN key of the fitted statistics
+                X[col] = X[col].mask(is_nan, np.nan)
             # Compare as objects to preserve exact labels across input dtypes.
             is_unknown_value = ~X[col].astype(object).isin(unique_train.astype(object)) & ~is_nan
 

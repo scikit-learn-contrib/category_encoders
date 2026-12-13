@@ -480,6 +480,13 @@ def evaluate_handle_callable(
     return result
 
 
+def _composite_label(value: Hashable) -> str:
+    """Render one composite member value as a string that does not depend on its dtype."""
+    if isinstance(value, (float, np.floating)) and float(value).is_integer():
+        return str(int(value))
+    return str(value)
+
+
 def validate_binary_target(y: pd.Series) -> None:
     """Raise ValueError unless y holds exactly the labels {0, 1} with no missing values.
 
@@ -1102,7 +1109,12 @@ class BaseEncoder(BaseEstimator):
         applies to composites unchanged.
         """
         missing = X[list(members)].isna().any(axis=1)
-        parts = X[list(members)].astype(str)
+        # Render integral floats like integers: a member fitted as int64 is often float64
+        # at transform time (one missing value is enough), and str(1.0) != str(1).
+        parts = pd.DataFrame(
+            {member: X[member].astype(object).map(_composite_label) for member in members},
+            index=X.index,
+        )
         joined = parts[members[0]]
         for member in members[1:]:
             joined = joined + '|' + parts[member]
