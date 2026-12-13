@@ -7,6 +7,12 @@ Unreleased
 v.2.13.0
 ========
 
+* Fix: ``composite_cols`` builds the joint key of an integer member the same way
+  whether the column is ``int64`` or ``float64``. A member fitted as integers and
+  transformed as floats (for example because one row is missing) produced keys
+  such as ``1.0|red`` instead of ``1|red``, so the rows of that frame were encoded
+  as unknown combinations.
+
 * Fix: ``MultiHotEncoder`` now reserves passthrough column names during fitting
   and appends ``#`` suffixes in both naming modes to avoid generating duplicate
   column labels or failing with ``drop_invariant=True`` (#586).
