@@ -207,13 +207,7 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         p: array, the same size of X_in
 
         """
-        # fail fast
-        if self._dim is None:
-            raise ValueError('Must train encoder before it can be used to inverse_transform data')
-
-        # first check the type and make deep copy; re-attach the fitted output names
-        # for arraylike input, matching the BaseN/OneHot inverse_transform precedent
-        X = util.convert_input(X_in, columns=self.feature_names_out_, deep=True)
+        X, _ = self._inverse_transform_prologue(X_in)
 
         # then make sure that it is the right size
         if X.shape[1] != self._dim:
@@ -226,7 +220,7 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                 raise ValueError(f'Unexpected input dimension {X.shape[1]}, expected {self._dim}')
 
         if not list(self.cols):
-            return X if self.return_df else X.to_numpy()
+            return self._inverse_transform_output(X)
 
         if self.handle_unknown == 'value':
             for col in self.cols:
@@ -251,7 +245,7 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             inverse = pd.Series(data=column_mapping.index, index=column_mapping.values)
             X[switch.get('col')] = X[switch.get('col')].map(inverse).astype(switch.get('data_type'))
 
-        return X if self.return_df else X.to_numpy()
+        return self._inverse_transform_output(X)
 
     @staticmethod
     def ordinal_encoding(

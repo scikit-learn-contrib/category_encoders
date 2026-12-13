@@ -223,13 +223,7 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         p: array, the same size of X_in
 
         """
-        # fail fast
-        if self._dim is None:
-            raise ValueError('Must train encoder before it can be used to inverse_transform data')
-
-        # unite the type into pandas dataframe. This makes the input size detection code easier
-        # and make a deep copy
-        X = util.convert_input(X_in, columns=self.feature_names_out_, deep=True)
+        X, _ = self._inverse_transform_prologue(X_in)
 
         if self.drop_invariant and self.invariant_cols:
             raise ValueError(
@@ -243,7 +237,7 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             raise ValueError(f'Unexpected input dimension {X.shape[1]}, expected {self._dim}')
 
         if not list(self.cols):
-            return X if self.return_df else X.to_numpy()
+            return self._inverse_transform_output(X)
 
         for switch in self.ordinal_encoder.mapping:
             column_mapping = switch.get('mapping')
@@ -259,7 +253,7 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                             stacklevel=4,
                         )
 
-        return X if self.return_df else X.to_numpy()
+        return self._inverse_transform_output(X)
 
     def calc_required_digits(self, values: list) -> int:
         """Figure out how many digits we need to represent the classes present.

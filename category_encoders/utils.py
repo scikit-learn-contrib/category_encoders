@@ -950,6 +950,29 @@ class BaseEncoder(BaseEstimator):
                 df[column] = df[column].astype(dtype)
         return df
 
+    def _inverse_transform_prologue(self, X_in: X_type) -> tuple[pd.DataFrame, list]:
+        """Shared prologue for the inverse_transform implementations of subclasses.
+
+        Fails fast on an unfitted encoder, then unites the input into a deep-copied
+        DataFrame that re-attaches the fitted output names for arraylike input.
+
+        Returns
+        -------
+        (X, cols): the united deep copy and its column names as a list.
+        """
+        # fail fast
+        if self._dim is None:
+            raise ValueError('Must train encoder before it can be used to inverse_transform data')
+
+        # unite the type into pandas dataframe. This makes the input size detection code easier
+        # and make a deep copy
+        X = convert_input(X_in, columns=self.feature_names_out_, deep=True)
+        return X, X.columns.tolist()
+
+    def _inverse_transform_output(self, X: pd.DataFrame) -> np.ndarray | pd.DataFrame:
+        """Shape a decoded frame per the return_df contract."""
+        return X if self.return_df else X.to_numpy()
+
     def _drop_invariants(
         self, df: pd.DataFrame, override_return_df: bool
     ) -> np.ndarray | pd.DataFrame:

@@ -279,12 +279,7 @@ class OneHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         p: array, the same size of X_in
 
         """
-        # fail fast
-        if self._dim is None:
-            raise ValueError('Must train encoder before it can be used to inverse_transform data')
-
-        # first check the type and make deep copy
-        X = util.convert_input(X_in, columns=self.feature_names_out_, deep=True)
+        X, _ = self._inverse_transform_prologue(X_in)
 
         if self.drop_invariant and self.invariant_cols:
             raise ValueError(
@@ -298,7 +293,7 @@ class OneHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             raise ValueError(f'Unexpected input dimension {X.shape[1]}, expected {self._dim}')
 
         if not list(self.cols):
-            return X if self.return_df else X.to_numpy()
+            return self._inverse_transform_output(X)
 
         for switch in self.ordinal_encoder.mapping:
             column_mapping = switch.get('mapping')
@@ -314,7 +309,7 @@ class OneHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                             stacklevel=4,
                         )
 
-        return X if self.return_df else X.to_numpy()
+        return self._inverse_transform_output(X)
 
     def get_dummies(self, X_in: pd.DataFrame) -> pd.DataFrame:
         """
