@@ -212,6 +212,7 @@ class JamesSteinEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         self.model = model
 
     def _fit(self, X, y, **kwargs):
+        util.validate_numeric_param(self.sigma, 'sigma')
         self.ordinal_encoder = OrdinalEncoder(
             verbose=self.verbose, cols=self.cols, handle_unknown='value', handle_missing='value'
         )
@@ -237,8 +238,13 @@ class JamesSteinEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         X = self.ordinal_encoder.transform(X)
 
         if self.handle_unknown == 'error':
-            if X[self.cols].isin([-1]).any().any():
-                raise ValueError('Unexpected categories found in dataframe')
+            util.raise_if_unknown_categories(
+                X,
+                self.cols,
+                known_categories={
+                    m['col']: m['mapping'].to_numpy() for m in self.ordinal_encoder.mapping
+                },
+            )
 
         # Loop over columns and replace nominal values with WOE
         X = self._score(X, y)

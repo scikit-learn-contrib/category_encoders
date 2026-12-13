@@ -119,9 +119,11 @@ class TestRankHotEncoder(TestCase):
         encoded = enc.fit_transform(df)
         self.assertIsInstance(encoded, np.ndarray)
         restored = enc.inverse_transform(encoded)
-        pd.testing.assert_frame_equal(restored, df)
+        self.assertIsInstance(restored, np.ndarray)
+        np.testing.assert_array_equal(restored, df.to_numpy())
         restored_list = enc.inverse_transform(encoded.tolist())
-        pd.testing.assert_frame_equal(restored_list, df)
+        self.assertIsInstance(restored_list, np.ndarray)
+        np.testing.assert_array_equal(restored_list, df.to_numpy())
 
     def test_inverse_transform_cols_not_in_frame_order(self):
         """Inverse transform restores every column when cols differ from the frame order."""

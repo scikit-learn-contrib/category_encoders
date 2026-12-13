@@ -165,8 +165,7 @@ class QuantileEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
         self.m = m
 
     def _fit(self, X: pd.DataFrame, y: pd.Series, **kwargs) -> None:
-        if not isinstance(self.m, util.NUMERIC_SCALARS) or not 0 <= self.m < float('inf'):
-            raise ValueError('m must be a finite non-negative number')
+        util.validate_numeric_param(self.m, 'm')
 
         y = y.astype(float)
 
@@ -227,8 +226,13 @@ class QuantileEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
         X = self.ordinal_encoder.transform(X)
 
         if self.handle_unknown == 'error':
-            if X[self.cols].isin([util.UNKNOWN_SENTINEL]).any().any():
-                raise ValueError('Unexpected categories found in dataframe')
+            util.raise_if_unknown_categories(
+                X,
+                self.cols,
+                known_categories={
+                    m['col']: m['mapping'].to_numpy() for m in self.ordinal_encoder.mapping
+                },
+            )
 
         X = self.quantile_encode(X)
         return X
@@ -394,6 +398,7 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
 
         """
         X, y = util.convert_inputs(X, y)
+        util.validate_numeric_param(self.m, 'm')
         self.feature_names_in_ = X.columns.tolist()
         self.n_features_in_ = len(self.feature_names_in_)
 

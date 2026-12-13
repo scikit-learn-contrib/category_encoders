@@ -191,7 +191,7 @@ def test_cat_boost_unknown_after_fitting_integers(handle_unknown, expected, know
     encoder.fit(X_train, [0.0, 2.0, 4.0, 6.0])
 
     if handle_unknown == 'error':
-        with pytest.raises(ValueError, match='Columns to be encoded cannot contain new values'):
+        with pytest.raises(ValueError, match='Unexpected categories found in column'):
             encoder.transform(X_test)
     else:
         np.testing.assert_allclose(encoder.transform(X_test)['col'], [5 / 3, expected, 3.0])
