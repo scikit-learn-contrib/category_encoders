@@ -1,6 +1,14 @@
 v.2.13.0
 ========
 
+* Fix: ``inverse_transform`` now names the actual and expected width when the
+  encoded input has the wrong number of columns. ``OneHotEncoder``,
+  ``OrdinalEncoder``, ``BaseNEncoder`` and ``RankHotEncoder`` raise
+  ``Unexpected input dimension N, expected M`` from the shared inverse-transform
+  prologue, for DataFrame, ndarray and list input alike, instead of failing later
+  with a column-count or lookup error. Encoders that drop invariant columns keep
+  their dedicated message.
+
 * Change: the unknown-category error raised at transform time is unified
   across encoders and now names the offending column:
   ``Unexpected categories found in column <column name>``. The previous
