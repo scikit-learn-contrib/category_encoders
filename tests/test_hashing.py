@@ -310,3 +310,19 @@ def test_parallel_matches_serial_output():
     parallel = encoders.HashingEncoder(max_process=2).fit_transform(X)
     serial = encoders.HashingEncoder(max_process=1).fit_transform(X)
     assert_frame_equal(parallel, serial)
+
+
+@pytest.mark.parametrize('max_process', [1, 2])
+def test_hashing_trick_honors_explicit_method(max_process):
+    """A per-call method selects the buckets without changing the fitted encoder."""
+    df = pd.DataFrame({'city': ['paris', 'tokyo', 'paris']}, index=[13, 27, 45])
+    encoder = encoders.HashingEncoder(hash_method='md5', n_components=16, max_process=max_process)
+    encoder.fit(df)
+    before = encoder.transform(df)
+
+    actual = encoder.hashing_trick(df, hashing_method='sha256', N=16)
+    expected = encoders.HashingEncoder(
+        hash_method='sha256', n_components=16, max_process=1
+    ).fit_transform(df)
+    assert_frame_equal(actual, expected)
+    assert_frame_equal(encoder.transform(df), before)
