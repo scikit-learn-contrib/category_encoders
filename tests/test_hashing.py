@@ -312,6 +312,14 @@ def test_parallel_matches_serial_output():
     assert_frame_equal(parallel, serial)
 
 
+@pytest.mark.parametrize('n_components', [0, -1, 2.5, '8', None])
+def test_hashing_invalid_n_components(n_components):
+    X = pd.DataFrame({'a': ['x', 'y', 'z']})
+    encoder = encoders.HashingEncoder(cols=['a'], n_components=n_components)
+    with pytest.raises(ValueError, match='n_components must be a positive integer'):
+        encoder.fit(X)
+
+
 @pytest.mark.parametrize('max_process', [1, 2])
 def test_hashing_trick_honors_explicit_method(max_process):
     """A per-call method selects the buckets without changing the fitted encoder."""

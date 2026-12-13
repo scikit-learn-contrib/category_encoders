@@ -1130,10 +1130,32 @@ class BaseEncoder(BaseEstimator):
         if self._dim is None:
             raise ValueError('Must train encoder before it can be used to inverse_transform data')
 
+        self._validate_inverse_transform_width(X_in)
+
         # unite the type into pandas dataframe. This makes the input size detection code easier
         # and make a deep copy
         X = convert_input(X_in, columns=self.feature_names_out_, deep=True)
         return X, X.columns.tolist()
+
+    def _validate_inverse_transform_width(self, X_in: X_type) -> None:
+        """Name the actual and expected width of encoded input before decoding it.
+
+        A frame of the wrong width otherwise fails deep inside the decoder or in
+        `convert_input` with a column-count or lookup error that does not say what
+        to fix. Encoders that drop invariant columns legitimately accept a narrower
+        frame, so they keep their own message for that case.
+        """
+        if getattr(self, 'drop_invariant', False):
+            return
+
+        expected_width = len(self.feature_names_out_)
+        shape = getattr(X_in, 'shape', None)
+        if shape is None and isinstance(X_in, (list, tuple)):
+            shape = np.asarray(X_in, dtype=object).shape
+        if shape is not None and len(shape) == 2 and shape[1] != expected_width:
+            raise ValueError(
+                f'Unexpected input dimension {shape[1]}, expected {expected_width}'
+            )
 
     def _inverse_transform_output(self, X: pd.DataFrame) -> np.ndarray | pd.DataFrame:
         """Shape a decoded frame per the return_df contract."""

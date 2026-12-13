@@ -453,3 +453,13 @@ class TestCountEncoder(TestCase):
         pd.testing.assert_series_equal(
             out['col'], pd.Series([2.0, np.nan, 0.0], name='col'), check_dtype=False
         )
+
+    def test_large_int_labels_are_not_merged(self):
+        """Integer labels above 2**53 keep their identity instead of being cast to float64."""
+        big = 2**62
+        X_fit = pd.DataFrame({'col': [big, big + 1, 5, 5, big]})
+        enc = encoders.CountEncoder(cols=['col'])
+
+        out = enc.fit_transform(X_fit)
+
+        self.assertListEqual(out['col'].tolist(), [2, 1, 2, 2, 2])

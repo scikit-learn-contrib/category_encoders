@@ -352,9 +352,11 @@ def test_inverse_transform_wrong_dimension_exact_message():
     good = enc.transform(X)
     extra = good.copy()
     extra['junk'] = 1
+    # the encoded frame is one column wider than the decoded one (col1 expands to
+    # two bits), so the shared width guard names the encoded width
     with pytest.raises(
         ValueError,
-        match=rf'^Unexpected input dimension \d+, expected {enc._dim}$',
+        match=rf'^Unexpected input dimension \d+, expected {len(enc.feature_names_out_)}$',
     ):
         enc.inverse_transform(extra)
 

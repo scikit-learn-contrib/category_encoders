@@ -162,6 +162,7 @@ class CatBoostEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
         self.a = a
 
     def _fit(self, X, y, **kwargs):
+        util.validate_numeric_param(self.a, 'a', exclusive_minimum=True)
         if self.sigma is not None:
             util.validate_numeric_param(self.sigma, 'sigma')
         X = X.copy(deep=True)

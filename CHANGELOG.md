@@ -1,10 +1,21 @@
 Unreleased
 ==========
 
+* Fix: ``SummaryEncoder`` preserves both quantile features and passthrough
+  columns when their names overlap, appending ``#`` to generated names as needed.
+
 * Fix: ``BackwardDifferenceEncoder``, ``HelmertEncoder``, ``PolynomialEncoder``
   and ``SumEncoder`` no longer emit a missing-value sentinel column when fitted on
   clean data with ``handle_missing='error'`` or ``handle_missing='return_nan'``
   (#593).
+
+* Fix: ``inverse_transform`` now names the actual and expected width when the
+  encoded input has the wrong number of columns. ``OneHotEncoder``,
+  ``OrdinalEncoder``, ``BaseNEncoder`` and ``RankHotEncoder`` raise
+  ``Unexpected input dimension N, expected M`` from the shared inverse-transform
+  prologue, for DataFrame, ndarray and list input alike, instead of failing later
+  with a column-count or lookup error. Encoders that drop invariant columns keep
+  their dedicated message.
 
 * Fix: ``HashingEncoder.hashing_trick`` uses an explicitly supplied
   ``hashing_method`` in both serial and parallel execution, without changing
@@ -18,6 +29,14 @@ v.2.13.0
   threshold), and ``TargetEncoder`` and ``CountTargetEncoder`` reject
   negative, non-finite and non-numeric ``min_samples_leaf`` values instead
   of silently producing distorted or all-NaN encodings (#597).
+
+* Fix: ``CatBoostEncoder`` rejects non-finite, non-positive and non-numeric
+  ``a`` values during fitting instead of producing NaN or out-of-range
+  encodings (#599).
+
+* Fix: ``HashingEncoder`` rejects non-integer and non-positive
+  ``n_components`` values during fitting instead of failing later in
+  ``transform`` with unhelpful errors (#600).
 
 * Change: the unknown-category error raised at transform time is unified
   across encoders and now names the offending column:
@@ -228,6 +247,10 @@ v.2.13.0
   missing values as unknown labels. With ``handle_unknown='error'`` it raised
   during ``fit`` on any data containing a missing value; with
   ``handle_unknown='value'`` unseen labels were returned as NaN instead of 0 (#594).
+
+* Fix: ``CountEncoder`` no longer raises ``InvalidIndexError`` on integer columns
+  holding labels above 2**53. Fitting cast the labels to float64, which merged
+  neighbouring values such as ``2**62`` and ``2**62 + 1`` into one duplicate key (#616).
 
 v.2.11.2
 ========
