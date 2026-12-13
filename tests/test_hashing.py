@@ -326,3 +326,17 @@ def test_hashing_trick_honors_explicit_method(max_process):
     ).fit_transform(df)
     assert_frame_equal(actual, expected)
     assert_frame_equal(encoder.transform(df), before)
+
+
+@pytest.mark.parametrize('max_process', [1, 2])
+def test_hashing_trick_defaults_to_configured_method(max_process):
+    """Omitting hashing_method must use the encoder's configured algorithm."""
+    df = pd.DataFrame({'city': ['paris', 'tokyo']}, index=[13, 27])
+    encoder = encoders.HashingEncoder(hash_method='sha256', max_process=max_process)
+
+    actual = encoder.hashing_trick(df, N=16)
+    expected = pd.DataFrame(0, index=df.index, columns=[f'col_{i}' for i in range(16)])
+    for row, city in df['city'].items():
+        bucket = int(hashlib.sha256(city.encode()).hexdigest(), 16) % 16
+        expected.at[row, f'col_{bucket}'] = 1
+    assert_frame_equal(actual, expected)

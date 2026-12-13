@@ -1,12 +1,23 @@
 Unreleased
 ==========
 
+* Fix: ``BackwardDifferenceEncoder``, ``HelmertEncoder``, ``PolynomialEncoder``
+  and ``SumEncoder`` no longer emit a missing-value sentinel column when fitted on
+  clean data with ``handle_missing='error'`` or ``handle_missing='return_nan'``
+  (#593).
+
 * Fix: ``HashingEncoder.hashing_trick`` uses an explicitly supplied
   ``hashing_method`` in both serial and parallel execution, without changing
   the encoder's configured method.
 
 v.2.13.0
 ========
+
+* Fix: ``TargetEncoder`` rejects non-positive ``smoothing`` values during
+  fitting (``smoothing=0`` degenerates the sigmoid blend weight to a hard
+  threshold), and ``TargetEncoder`` and ``CountTargetEncoder`` reject
+  negative, non-finite and non-numeric ``min_samples_leaf`` values instead
+  of silently producing distorted or all-NaN encodings (#597).
 
 * Change: the unknown-category error raised at transform time is unified
   across encoders and now names the offending column:

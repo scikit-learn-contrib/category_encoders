@@ -148,6 +148,7 @@ class CountTargetEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
         if not (pd.api.types.is_bool_dtype(y) or pd.api.types.is_integer_dtype(y)):
             raise NotImplementedError(self._CONTINUOUS_TARGET_MSG)
         util.validate_numeric_param(self.smoothing, 'smoothing', exclusive_minimum=True)
+        util.validate_numeric_param(self.min_samples_leaf, 'min_samples_leaf')
 
         self.ordinal_encoder = OrdinalEncoder(
             verbose=self.verbose, cols=self.cols, handle_unknown='value', handle_missing='value'
