@@ -9,6 +9,12 @@ Unreleased
 v.2.13.0
 ========
 
+* Fix: ``TargetEncoder`` rejects non-positive ``smoothing`` values during
+  fitting (``smoothing=0`` degenerates the sigmoid blend weight to a hard
+  threshold), and ``TargetEncoder`` and ``CountTargetEncoder`` reject
+  negative, non-finite and non-numeric ``min_samples_leaf`` values instead
+  of silently producing distorted or all-NaN encodings (#597).
+
 * Change: the unknown-category error raised at transform time is unified
   across encoders and now names the offending column:
   ``Unexpected categories found in column <column name>``. The previous
