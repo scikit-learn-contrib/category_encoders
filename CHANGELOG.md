@@ -15,6 +15,10 @@ v.2.13.0
   negative, non-finite and non-numeric ``min_samples_leaf`` values instead
   of silently producing distorted or all-NaN encodings (#597).
 
+* Fix: ``HashingEncoder`` rejects non-integer and non-positive
+  ``n_components`` values during fitting instead of failing later in
+  ``transform`` with unhelpful errors (#600).
+
 * Change: the unknown-category error raised at transform time is unified
   across encoders and now names the offending column:
   ``Unexpected categories found in column <column name>``. The previous
