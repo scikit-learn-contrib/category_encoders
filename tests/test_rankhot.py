@@ -110,6 +110,22 @@ class TestRankHotEncoder(TestCase):
         inv_tf = enc.inverse_transform(t_f)
         th.verify_inverse_transform(X, inv_tf)
 
+    def test_inverse_transform_arraylike_wrong_width_raises(self):
+        """Arraylike inverse_transform preserves valid round trips and rejects wrong widths."""
+        df = pd.DataFrame({'a': ['x', 'y', 'z', 'x']})
+        enc = encoders.RankHotEncoder().fit(df)
+        encoded = enc.transform(df)
+
+        encoded_array = encoded.to_numpy()
+        restored = enc.inverse_transform(encoded_array)
+        pd.testing.assert_frame_equal(restored, enc.inverse_transform(encoded))
+        pd.testing.assert_frame_equal(enc.inverse_transform(encoded_array.tolist()), restored)
+
+        with self.assertRaisesRegex(ValueError, 'Unexpected input dimension'):
+            enc.inverse_transform(encoded_array[:, :-1])
+        with self.assertRaisesRegex(ValueError, 'Unexpected input dimension'):
+            enc.inverse_transform(encoded_array[:, :-1].tolist())
+
     def test_inverse_transform_arraylike(self):
         """Inverse transform accepts the ndarray produced by ``return_df=False``."""
         df = pd.DataFrame(
