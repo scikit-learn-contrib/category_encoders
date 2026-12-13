@@ -167,7 +167,9 @@ class TestMixedCategoryTypes(TestCase):
                         original = X.copy(deep=True)
                         y = [1, 1, 1] if with_target else None
                         if policy == 'error':
-                            with self.assertRaisesRegex(ValueError, 'cannot contain new values'):
+                            with self.assertRaisesRegex(
+                                ValueError, 'Unexpected categories found in column'
+                            ):
                                 encoder.transform(X, y)
                         else:
                             actual = encoder.transform(X, y)
@@ -329,7 +331,9 @@ class TestCategoricalMissingValues(TestCase):
                 encoder.fit(pd.DataFrame({'x': pd.Categorical([1, 1, 2, 2])}), [1, 3, 5, 7])
                 query = pd.DataFrame({'x': pd.Categorical([3, 1, None])})
                 if policy == 'error':
-                    with self.assertRaisesRegex(ValueError, 'cannot contain new values'):
+                    with self.assertRaisesRegex(
+                        ValueError, 'Unexpected categories found in column'
+                    ):
                         encoder.transform(query)
                 else:
                     unknown = 4.0 if policy == 'value' else np.nan

@@ -163,48 +163,35 @@ class GrayEncoder(BaseNEncoder):
             gray_mapping.append({'col': col, 'mapping': gray_encoding})
         self.mapping = gray_mapping
 
-    def basen_to_integer(self, X, cols, base):
+    def _decode_digits(self, X_digits: pd.DataFrame, col_mapping: pd.DataFrame, base: int):
         """Convert Gray-encoded columns back to their ordinal integers.
 
         The positional base-N decoding used by :class:`BaseNEncoder` cannot invert
         a Gray code: consecutive code words differ only by a single bit and do not
-        represent a positional value, so the inherited decoder recovers the wrong
+        represent a positional value, so the positional decoder recovers the wrong
         category. Instead, every Gray code word is looked up in the fitted mapping
         to recover the original ordinal value, mirroring the table lookup used in
-        the forward transform.
+        the forward transform. ``base`` is unused for Gray.
 
         Parameters
         ----------
-        X : DataFrame
-            encoded data
-        cols : list-like
-            Column names in the DataFrame that were encoded
+        X_digits : DataFrame
+            The digit columns of one encoded column, in order.
+        col_mapping : DataFrame
+            The fitted Gray mapping for the column, indexed by ordinal value.
         base : int
             The base of the transform. Unused, kept for signature compatibility
-            with :meth:`BaseNEncoder.basen_to_integer`.
+            with :meth:`BaseNEncoder._decode_digits`.
 
         Returns
         -------
-        numerical: DataFrame
+        numerical: array-like of ordinal values, one per row of ``X_digits``
         """
-        out_cols = X.columns.tolist()
-
-        for col in cols:
-            col_mapping = next(m['mapping'] for m in self.mapping if m['col'] == col)
-            col_list = col_mapping.columns.tolist()
-            insert_at = out_cols.index(col_list[0])
-
-            # forward encoding is a table lookup, so invert it the same way:
-            # map each Gray code word back to its ordinal value.
-            code_word_to_value = {}
-            for ordinal_value, code_word in zip(
-                col_mapping.index, col_mapping.to_numpy(), strict=False
-            ):
-                code_word_to_value.setdefault(tuple(code_word), ordinal_value)
-            decoded = [code_word_to_value.get(tuple(row), np.nan) for row in X[col_list].to_numpy()]
-
-            X.insert(insert_at, col, decoded)
-            X = X.drop(col_list, axis=1)
-            out_cols = X.columns.tolist()
-
-        return X
+        # forward encoding is a table lookup, so invert it the same way:
+        # map each Gray code word back to its ordinal value.
+        code_word_to_value = {}
+        for ordinal_value, code_word in zip(
+            col_mapping.index, col_mapping.to_numpy(), strict=False
+        ):
+            code_word_to_value.setdefault(tuple(code_word), ordinal_value)
+        return [code_word_to_value.get(tuple(row), np.nan) for row in X_digits.to_numpy()]
