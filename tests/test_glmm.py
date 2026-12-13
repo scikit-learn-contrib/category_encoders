@@ -93,3 +93,14 @@ class TestGLMMEncoder(TestCase):
         ):
             result = encoders.GLMMEncoder(cols=['col'], binomial_target=False).fit_transform(X, y)
         self.assertTrue((result == 0).all().all())
+
+    @unittest.skipUnless(HAS_STATSMODELS, 'GLMMEncoder requires statsmodels')
+    def test_two_valued_target_labels(self):
+        """Any two-valued target is encoded like the same target coded as {0, 1}."""
+        X, y = _binary_data()
+        expected = encoders.GLMMEncoder(cols=['col']).fit_transform(X, y)
+        for labels in ([1, 2], [-1, 1], ['no', 'yes'], [False, True]):
+            with self.subTest(labels=labels):
+                y_labelled = y.map(dict(enumerate(labels)))
+                result = encoders.GLMMEncoder(cols=['col']).fit_transform(X, y_labelled)
+                pd.testing.assert_frame_equal(result, expected)

@@ -247,24 +247,26 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         X_ = pd.concat([encoded, X], axis=1)
         return X_
 
-    def inverse_transform(self, X_in: pd.DataFrame) -> pd.DataFrame:
+    def inverse_transform(self, X_in: util.X_type) -> pd.DataFrame:
         """Inverse transformation.
 
         This takes encoded data and gives back non-encoded data.
 
         Parameters
         ----------
-        X_in: data frame with rank-hot-encoded data.
+        X_in: array-like with rank-hot-encoded data. Arraylike input without column names
+            takes the fitted output names, so the result of ``return_df=False`` can be used.
 
         Returns
         -------
         non-encoded data as a data frame.
 
         """
-        X = X_in.copy(deep=True)
-        cols = X.columns.tolist()
         if self._dim is None:
             raise ValueError('Must train encoder before it can be used to inverse_transform data')
+
+        X = util.convert_input(X_in, columns=self.feature_names_out_, deep=True)
+        cols = X.columns.tolist()
 
         for switch, ordinal_mapping in zip(
             self.mapping, self.ordinal_encoder.category_mapping, strict=False
