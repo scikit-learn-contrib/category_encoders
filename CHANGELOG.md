@@ -9,6 +9,14 @@ Unreleased
   clean data with ``handle_missing='error'`` or ``handle_missing='return_nan'``
   (#593).
 
+* Fix: ``inverse_transform`` now names the actual and expected width when the
+  encoded input has the wrong number of columns. ``OneHotEncoder``,
+  ``OrdinalEncoder``, ``BaseNEncoder`` and ``RankHotEncoder`` raise
+  ``Unexpected input dimension N, expected M`` from the shared inverse-transform
+  prologue, for DataFrame, ndarray and list input alike, instead of failing later
+  with a column-count or lookup error. Encoders that drop invariant columns keep
+  their dedicated message.
+
 v.2.13.0
 ========
 
