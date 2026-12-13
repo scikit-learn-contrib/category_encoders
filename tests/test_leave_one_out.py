@@ -191,6 +191,22 @@ class TestMixedCategoryTypes(TestCase):
                 expected = pd.DataFrame({'x': [4.0, 2.0, 6.0 if missing == 'value' else np.nan]})
                 pd.testing.assert_frame_equal(actual, expected)
 
+    def test_none_uses_the_fitted_missing_category(self):
+        """None in an object column is the missing category that was learned from NaN."""
+        for missing in ('value', 'return_nan'):
+            with self.subTest(missing=missing):
+                encoder = encoders.LeaveOneOutEncoder(cols=['x'], handle_missing=missing)
+                encoder.fit(pd.DataFrame({'x': [1, 1, None, None]}), [1, 3, 5, 7])
+                actual = encoder.transform(pd.DataFrame({'x': ['new', 1, None]}))
+                expected = pd.DataFrame({'x': [4.0, 2.0, 6.0 if missing == 'value' else np.nan]})
+                pd.testing.assert_frame_equal(actual, expected)
+
+                X = pd.DataFrame({'x': [1, 1, None, None]}, dtype=object)
+                actual = encoder.fit_transform(X, [1, 3, 5, 7])
+                missing_rows = [7.0, 5.0] if missing == 'value' else [np.nan, np.nan]
+                expected = [3.0, 1.0, *missing_rows]
+                pd.testing.assert_frame_equal(actual, pd.DataFrame({'x': expected}))
+
 
 class TestCategoryMappingLabels(TestCase):
     """Fitted category labels retain their identity when a missing key is added."""

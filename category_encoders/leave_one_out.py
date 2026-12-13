@@ -204,6 +204,9 @@ class LeaveOneOutEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
 
             if isinstance(X[col].dtype, pd.CategoricalDtype):
                 X[col] = X[col].astype(object)
+            if X[col].dtype == object:
+                # None and pd.NA must find the NaN key of the fitted statistics
+                X[col] = X[col].mask(is_nan, np.nan)
 
             if self.handle_unknown == 'error' and is_unknown_value.any():
                 raise ValueError('Columns to be encoded cannot contain new values')
