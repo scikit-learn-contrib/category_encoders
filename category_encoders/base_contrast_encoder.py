@@ -153,7 +153,7 @@ class BaseContrastEncoder(util.UnsupervisedTransformerMixin, util.BaseEncoder):
             return pd.DataFrame(index=values_to_encode)
 
         if handle_unknown == 'indicator':
-            values_to_encode = np.append(values_to_encode, util.UNKNOWN_SENTINEL)
+            values_to_encode = util.append_unknown_sentinel(values_to_encode)
 
         contrast_matrix = self.get_contrast_matrix(values_to_encode)
         df = pd.DataFrame(

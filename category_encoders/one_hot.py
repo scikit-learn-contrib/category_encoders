@@ -234,14 +234,14 @@ class OneHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             base_df = pd.DataFrame(data=base_matrix, columns=new_columns, index=index)
 
             if self.handle_unknown == 'value':
-                base_df.loc[util.UNKNOWN_SENTINEL] = 0
+                base_df = util.append_sentinel_row(base_df, util.UNKNOWN_SENTINEL, 0)
             elif self.handle_unknown == 'return_nan':
-                base_df.loc[util.UNKNOWN_SENTINEL] = np.nan
+                base_df = util.append_sentinel_row(base_df, util.UNKNOWN_SENTINEL, np.nan)
 
             if self.handle_missing == 'return_nan':
-                base_df.loc[util.MISSING_SENTINEL] = np.nan
+                base_df = util.append_sentinel_row(base_df, util.MISSING_SENTINEL, np.nan)
             elif self.handle_missing in ['value', 'ignore']:
-                base_df.loc[util.MISSING_SENTINEL] = 0
+                base_df = util.append_sentinel_row(base_df, util.MISSING_SENTINEL, 0)
 
             mapping.append({'col': col, 'mapping': base_df})
 

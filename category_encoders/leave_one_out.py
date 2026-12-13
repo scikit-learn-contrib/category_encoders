@@ -172,22 +172,7 @@ class LeaveOneOutEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
 
         self._mean = y.mean()
 
-        return {col: self._fit_column_map(X[col], y) for col in cols}
-
-    @staticmethod
-    def _fit_column_map(series: pd.Series, y: pd.Series) -> pd.Series:
-        category = pd.Categorical(series)
-
-        categories = category.categories
-        codes = category.codes.copy()
-
-        codes[codes == -1] = len(categories)
-        categories = [*categories, np.nan]
-
-        return_map = pd.Series(categories, dtype=object)
-
-        result = y.groupby(codes).agg(['sum', 'count'])
-        return result.rename(return_map)
+        return {col: util.fit_category_target_map(X[col], y) for col in cols}
 
     def transform_leave_one_out(self, X: pd.DataFrame, y: pd.Series | None, mapping=None):
         """Apply leave-one-out-encoding to a dataframe.
@@ -206,9 +191,8 @@ class LeaveOneOutEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
 
             if isinstance(X[col].dtype, pd.CategoricalDtype):
                 X[col] = X[col].astype(object)
-            if X[col].dtype == object:
-                # None and pd.NA must find the NaN key of the fitted statistics
-                X[col] = X[col].mask(is_nan, np.nan)
+            # None and pd.NA must find the NaN key of the fitted statistics
+            X[col] = util.normalize_missing(X[col])
 
             if self.handle_unknown == 'error' and is_unknown_value.any():
                 raise ValueError(util.UNKNOWN_CATEGORY_MESSAGE.format(column=col))

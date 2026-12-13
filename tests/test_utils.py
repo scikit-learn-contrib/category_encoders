@@ -9,14 +9,18 @@ from category_encoders.utils import (
     UNKNOWN_CATEGORY_MESSAGE,
     UNKNOWN_SENTINEL,
     BaseEncoder,
+    append_sentinel_row,
+    append_unknown_sentinel,
     build_min_group_map,
     convert_input_vector,
     convert_inputs,
+    fit_category_target_map,
     flatten_reverse_dict,
     get_categorical_cols,
     get_generated_cols,
     get_unique_column_name,
     get_unknown_categories_mask,
+    normalize_missing,
     raise_if_unknown_categories,
 )
 from packaging.version import Version
@@ -461,4 +465,95 @@ class TestUnknownCategoryHelpers(TestCase):
             'Unexpected categories found in column col1',
         )
         self.assertNotIn(str(UNKNOWN_SENTINEL), UNKNOWN_CATEGORY_MESSAGE.format(column='col1'))
+
+
+class TestMissingRepresentationHelpers(TestCase):
+    """Tests for normalize_missing and the shared sentinel-append helpers."""
+
+    def test_normalize_missing_series_canonicalizes_missing_representations(self):
+        """None, pd.NA and NaN all become np.nan in an object column (#609)."""
+        values = pd.Series(['a', None, pd.NA, np.nan], dtype=object)
+        result = normalize_missing(values)
+        self.assertTrue(result.dtype == object)
+        self.assertEqual(result[0], 'a')
+        for entry in result[1:]:
+            self.assertTrue(pd.isna(entry))
+
+    def test_normalize_missing_series_leaves_non_object_dtypes_alone(self):
+        """A float or categorical column has no alternative missing representations."""
+        values = pd.Series([1.0, np.nan])
+        result = normalize_missing(values)
+        self.assertIs(result, values)
+
+    def test_normalize_missing_index_rewrites_missing_keys(self):
+        """The keys of a supplied mapping canonicalize to np.nan (ordinal at fit)."""
+        index = pd.Index(['a', None, np.nan], dtype=object)
+        result = normalize_missing(index)
+        self.assertTrue(result.isna().tolist() == [False, True, True])
+        self.assertEqual(result.tolist()[0], 'a')
+
+    def test_normalize_missing_index_untouched_without_missing(self):
+        """A missing-free index is returned unchanged, not rebuilt."""
+        index = pd.Index(['a', 'b'])
+        self.assertIs(normalize_missing(index), index)
+
+    def test_normalize_missing_index_object_fallback_keeps_nan_equal_keys_distinct(self):
+        """A default-dtype rebuild that would merge large integer keys falls back to object."""
+        # a float64 rebuild collapses both labels to 2**53 precision; object dtype must win
+        index = pd.Index([2**53 + 1, 2**53 + 2, np.nan], dtype=object)
+        result = normalize_missing(index)
+        self.assertEqual(len(result), 3)
+        self.assertTrue(result.is_unique)
+        self.assertEqual(result[0], 2**53 + 1)
+
+    def test_append_sentinel_row_series_preserves_exact_integer_labels(self):
+        """Enlarging an integer-indexed mapping with NaN keeps 2**53-precision labels."""
+        big = 2**53 + 1
+        data = pd.Series([10, 20], index=pd.Index([big, big + 1]))
+        result = append_sentinel_row(data, np.nan, -2)
+        self.assertEqual(result.index.dtype.kind, 'O')
+        self.assertEqual(list(result.index), [big, big + 1, np.nan])
+        self.assertEqual(result.loc[big], 10)
+        self.assertEqual(result.iloc[-1], -2)
+
+    def test_append_sentinel_row_series_loc_path_on_float_index(self):
+        """A float index already holds NaN; plain loc enlargement applies."""
+        data = pd.Series([1.0, 2.0], index=[1.5, 2.5])
+        result = append_sentinel_row(data, np.nan, -2)
+        self.assertEqual(result.index.dtype.kind, 'f')
+        self.assertEqual(len(result), 3)
+        self.assertEqual(result.loc[np.nan], -2)
+
+    def test_append_sentinel_row_dataframe_rebuilds_index_and_fills_row(self):
+        """The DataFrame variant appends the sentinel row without float promotion."""
+        big = 2**53 + 1
+        data = pd.DataFrame({'a': [1, 2], 'b': [3, 4]}, index=pd.Index([big, big + 1]))
+        result = append_sentinel_row(data, np.nan, 0)
+        self.assertEqual(result.index.dtype.kind, 'O')
+        self.assertEqual(list(result.index), [big, big + 1, np.nan])
+        self.assertEqual(result.iloc[-1].tolist(), [0, 0])
+
+    def test_append_sentinel_row_dataframe_loc_path_with_integer_key(self):
+        """An integer sentinel key on an integer index enlarges in place."""
+        data = pd.DataFrame({'a': [1]}, index=[5])
+        result = append_sentinel_row(data, -1, 0)
+        self.assertEqual(result.index.dtype.kind, 'i')
+        self.assertEqual(result.loc[-1, 'a'], 0)
+
+    def test_append_unknown_sentinel_appends_the_unknown_code(self):
+        """The label-array append yields the unknown sentinel as the last label."""
+        values = np.array([1, 2, 3])
+        result = append_unknown_sentinel(values)
+        self.assertEqual(result.tolist(), [1, 2, 3, -1])
+
+    def test_fit_category_target_map_indexes_categories_with_nan_last(self):
+        """The shared sum/count map collects missing rows under a trailing NaN key."""
+        series = pd.Series(['a', 'a', 'b', None])
+        y = pd.Series([1.0, 2.0, 3.0, 4.0])
+        result = fit_category_target_map(series, y)
+        self.assertEqual([str(key) for key in result.index], ['a', 'b', 'nan'])
+        self.assertEqual(result.loc['a', 'sum'], 3.0)
+        self.assertEqual(result.loc['a', 'count'], 2)
+        self.assertEqual(result.loc[result.index[-1], 'sum'], 4.0)
+        self.assertEqual(result.loc[result.index[-1], 'count'], 1)
 

@@ -183,7 +183,7 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                 values = values[values > 0]
 
             if self.handle_unknown == 'indicator':
-                values = np.append(values, util.UNKNOWN_SENTINEL)
+                values = util.append_unknown_sentinel(values)
 
             digits = self.calc_required_digits(values)
             X_unique = pd.DataFrame(

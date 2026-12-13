@@ -619,6 +619,83 @@ def raise_if_unknown_categories(
             raise ValueError(UNKNOWN_CATEGORY_MESSAGE.format(column=col))
 
 
+def normalize_missing(values: pd.Series | pd.Index) -> pd.Series | pd.Index:
+    """Canonicalize the missing representations (NaN, None, pd.NA) of ``values`` to NaN.
+
+    Fitted statistics key missing values by ``np.nan`` (#609), while transform
+    input may carry any pandas missing representation: an object-dtype column
+    is masked so every representation finds the fitted NaN key. For an index
+    (the keys of a supplied mapping) the keys are rewritten instead; the
+    object-dtype fallback keeps a mapping with distinct-but-NaN-equal keys
+    working on pandas 2 and 3, which infer missing-key dtypes differently.
+    """
+    if isinstance(values, pd.Index):
+        if not (values.hasnans or any(key is None for key in values)):
+            return values
+        cleaned = [np.nan if pd.isna(key) else key for key in values]
+        new_index = pd.Index(cleaned)
+        non_null = [key for key in cleaned if not pd.isna(key)]
+        if not new_index.is_unique and len(set(non_null)) == len(non_null):
+            new_index = pd.Index(cleaned, dtype=object)
+        return new_index
+    if values.dtype == object:
+        return values.mask(values.isna(), np.nan)
+    return values
+
+
+def append_sentinel_row(data: pd.Series | pd.DataFrame, key, value) -> pd.Series | pd.DataFrame:
+    """Enlarge a code-indexed mapping with one sentinel row, without lossy index promotion.
+
+    ``data.loc[key] = value`` promotes an integer-indexed mapping to float64
+    whenever ``key`` is a missing identity (NaN, None, pd.NA); float64 then
+    collapses distinct labels beyond 2**53 precision and breaks the mapping
+    (#577, #581). Integer- and unsigned-indexed mappings are therefore
+    enlarged by rebuilding their index as object dtype instead. Returns the
+    enlarged mapping, rebuilt or not.
+    """
+    if data.index.dtype.kind in 'iu' and pd.isna(key):
+        labels = pd.Index(list(data.index) + [key], dtype=object)
+        if isinstance(data, pd.DataFrame):
+            data = data.reindex(labels)
+            data.iloc[-1] = value
+            return data
+        return pd.Series(list(data) + [value], index=labels)
+    data.loc[key] = value
+    return data
+
+
+def append_unknown_sentinel(values) -> np.ndarray:
+    """Append the unknown-code sentinel to a fitted label array.
+
+    Centralizes the append so the #577/#581 dtype-promotion hazard (an
+    integer label array silently widened to float64 by a non-integer
+    sentinel) has exactly one implementation to guard.
+    """
+    return np.append(values, UNKNOWN_SENTINEL)
+
+
+def fit_category_target_map(series: pd.Series, y: pd.Series) -> pd.DataFrame:
+    """Build the per-category ``sum``/``count`` target statistics of one column.
+
+    The returned frame is indexed by the fitted categories, with missing
+    values collected under a trailing NaN key, so transform-time lookups by
+    label find every fitted level. This is the shared map behind the
+    leave-one-out style encoders.
+    """
+    category = pd.Categorical(series)
+
+    categories = category.categories
+    codes = category.codes.copy()
+
+    codes[codes == -1] = len(categories)
+    categories = [*categories, np.nan]
+
+    return_map = pd.Series(categories, dtype=object)
+
+    result = y.groupby(codes).agg(['sum', 'count'])
+    return result.rename(return_map)
+
+
 def finalize_encoding_mapping(
     estimate: pd.Series | pd.DataFrame,
     values: pd.Series,
@@ -632,7 +709,9 @@ def finalize_encoding_mapping(
     step: the row for the unknown code (``UNKNOWN_SENTINEL``) and the row for
     the missing code (``MISSING_SENTINEL``) are filled according to the
     ``handle_unknown`` / ``handle_missing`` strategies. This helper implements
-    that step once; ``estimate`` is modified in place and returned.
+    that step once; the sentinel rows are appended through
+    ``append_sentinel_row``, so a mapping whose enlargement would promote its
+    index dtype is rebuilt instead of corrupted (#577, #581).
 
     Parameters
     ----------
@@ -655,32 +734,36 @@ def finalize_encoding_mapping(
 
     Returns
     -------
-    The finalized mapping (same object as ``estimate``).
+    The finalized mapping (a new object when its index needed rebuilding).
 
     """
     if handle_unknown == 'return_nan':
-        estimate.loc[UNKNOWN_SENTINEL] = np.nan
+        estimate = append_sentinel_row(estimate, UNKNOWN_SENTINEL, np.nan)
     elif handle_unknown == 'value':
-        estimate.loc[UNKNOWN_SENTINEL] = prior
+        estimate = append_sentinel_row(estimate, UNKNOWN_SENTINEL, prior)
     elif callable(handle_unknown):
-        estimate.loc[UNKNOWN_SENTINEL] = evaluate_handle_callable(
-            handle_unknown, np.nan, values, 'handle_unknown'
+        estimate = append_sentinel_row(
+            estimate, UNKNOWN_SENTINEL, evaluate_handle_callable(
+                handle_unknown, np.nan, values, 'handle_unknown'
+            )
         )
     elif isinstance(handle_unknown, NUMERIC_SCALARS):
         validate_scalar_handle_value(handle_unknown, estimate, 'handle_unknown')
-        estimate.loc[UNKNOWN_SENTINEL] = handle_unknown
+        estimate = append_sentinel_row(estimate, UNKNOWN_SENTINEL, handle_unknown)
 
     if handle_missing == 'return_nan':
         estimate.loc[values.loc[np.nan]] = np.nan
     elif handle_missing == 'value':
-        estimate.loc[MISSING_SENTINEL] = prior
+        estimate = append_sentinel_row(estimate, MISSING_SENTINEL, prior)
     elif callable(handle_missing):
-        estimate.loc[MISSING_SENTINEL] = evaluate_handle_callable(
-            handle_missing, np.nan, values, 'handle_missing'
+        estimate = append_sentinel_row(
+            estimate, MISSING_SENTINEL, evaluate_handle_callable(
+                handle_missing, np.nan, values, 'handle_missing'
+            )
         )
     elif isinstance(handle_missing, NUMERIC_SCALARS):
         validate_scalar_handle_value(handle_missing, estimate, 'handle_missing')
-        estimate.loc[MISSING_SENTINEL] = handle_missing
+        estimate = append_sentinel_row(estimate, MISSING_SENTINEL, handle_missing)
 
     return estimate
 
