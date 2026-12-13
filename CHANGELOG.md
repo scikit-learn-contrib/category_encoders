@@ -1,6 +1,10 @@
 v.2.13.0
 ========
 
+* Fix: ``RankHotEncoder`` preserves missing values in the encoded columns
+  when ``handle_missing="return_nan"``, including when a missing value was
+  absent during fitting (#583).
+
 * Fix: ``CatBoostEncoder`` accepts nullable integer columns (``Int64``) that
   contain ``pd.NA``. It raised ``TypeError: float() argument must be a string or
   a real number, not 'NAType'`` in ``fit``; the other encoders already handled
