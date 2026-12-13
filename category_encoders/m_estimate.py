@@ -50,7 +50,7 @@ class MEstimateEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         standard deviation (spread or "width") of the normal distribution.
     m: float
         this is the "m" in the m-probability estimate. Higher value of m results into stronger
-        shrinking. M is non-negative.
+        shrinking. M must be finite and non-negative.
 
     min_group_size: int or float, optional
         minimum group size needed for a category to be encoded as its own
@@ -163,6 +163,9 @@ class MEstimateEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         self.m = m
 
     def _fit(self, X, y, **kwargs):
+        util.validate_numeric_param(self.m, 'm')
+        util.validate_numeric_param(self.sigma, 'sigma')
+
         self.ordinal_encoder = OrdinalEncoder(
             verbose=self.verbose, cols=self.cols, handle_unknown='value', handle_missing='value'
         )
@@ -176,8 +179,13 @@ class MEstimateEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         X = self.ordinal_encoder.transform(X)
 
         if self.handle_unknown == 'error':
-            if X[self.cols].isin([util.UNKNOWN_SENTINEL]).any().any():
-                raise ValueError('Unexpected categories found in dataframe')
+            util.raise_if_unknown_categories(
+                X,
+                self.cols,
+                known_categories={
+                    m['col']: m['mapping'].to_numpy() for m in self.ordinal_encoder.mapping
+                },
+            )
 
         # Loop over the columns and replace the nominal values with the numbers
         X = self._score(X, y)

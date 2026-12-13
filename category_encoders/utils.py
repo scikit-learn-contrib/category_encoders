@@ -6,7 +6,7 @@ import warnings
 from abc import abstractmethod
 from dataclasses import dataclass, fields
 from enum import Enum, auto
-from typing import Callable, Hashable, Sequence
+from typing import Callable, Hashable, Iterable, Sequence
 
 import numpy as np
 import pandas as pd
@@ -300,8 +300,14 @@ def get_generated_cols(
     return current_cols
 
 
-def get_unique_column_name(name: str, used_names: set[str]) -> str:
-    """Append '#' until a generated column name is unused, then reserve it.
+def get_unique_column_name(
+    name: str,
+    used_names: set[str],
+    reserved: set[str] | None = None,
+    strict: bool = False,
+    collision_message: str | None = None,
+) -> str:
+    """Return a column name that collides with no used or reserved name.
 
     Parameters
     ----------
@@ -309,14 +315,26 @@ def get_unique_column_name(name: str, used_names: set[str]) -> str:
         The proposed encoded column name.
     used_names : set of str
         Previously generated names. Updated with the returned name.
+    reserved : set of str, optional
+        Further names the result must avoid. Unlike `used_names`, the returned
+        name is not added to it.
+    strict : bool
+        Raise ValueError on a collision instead of appending '#' until the name
+        is free.
+    collision_message : str, optional
+        Error text used in strict mode; defaults to a generic message.
 
     Returns
     -------
     str
-        A name that does not duplicate any previously generated column.
+        A name that does not duplicate any used or reserved column.
     """
-    while name in used_names:
-        name += '#'
+    taken = used_names | reserved if reserved else used_names
+    if name in taken:
+        if strict:
+            raise ValueError(collision_message or f'{name!r} is already in use')
+        while name in taken:
+            name += '#'
     used_names.add(name)
     return name
 
@@ -429,13 +447,20 @@ def build_min_group_map(
     ):
         retained_groups = group_sizes.loc[~min_groups_idx]
         if isinstance(min_group_name, str):
-            if min_group_name in retained_groups.index:
-                raise ValueError(f'min_group_name={min_group_name!r} matches a retained category.')
-            lumped_name = min_group_name
+            lumped_name = get_unique_column_name(
+                min_group_name,
+                set(),
+                reserved=set(retained_groups.index),
+                strict=True,
+                collision_message=(
+                    f'min_group_name={min_group_name!r} matches a retained category.'
+                ),
+            )
         else:
             lumped_name = '_'.join(map(str, min_groups.index.astype(str).sort_values()))
-            while lumped_name in retained_groups.index:
-                lumped_name += '#'
+            lumped_name = get_unique_column_name(
+                lumped_name, set(), reserved=set(retained_groups.index)
+            )
         lumping_map = dict.fromkeys(min_groups.index.tolist(), lumped_name)
         retained_groups.loc[lumped_name] = min_groups_sum
 
@@ -480,6 +505,13 @@ def evaluate_handle_callable(
     return result
 
 
+def _composite_label(value: Hashable) -> str:
+    """Render one composite member value as a string that does not depend on its dtype."""
+    if isinstance(value, (float, np.floating)) and float(value).is_integer():
+        return str(int(value))
+    return str(value)
+
+
 def validate_binary_target(y: pd.Series) -> None:
     """Raise ValueError unless y holds exactly the labels {0, 1} with no missing values.
 
@@ -508,6 +540,31 @@ def validate_binary_target(y: pd.Series) -> None:
         )
 
 
+def validate_numeric_param(
+    value: float,
+    name: str,
+    minimum: float = 0,
+    exclusive_minimum: bool = False,
+) -> None:
+    """Raise ValueError unless value is a finite real number above the given bound.
+
+    Shared fit-time check for numeric hyperparameters (m, sigma, regularization,
+    smoothing). Validation happens at fit time only: scikit-learn's contract
+    keeps ``__init__`` free of validation so ``set_params``/``clone`` stay trivial.
+    """
+    is_numeric = isinstance(value, NUMERIC_SCALARS)
+    if exclusive_minimum:
+        in_range = is_numeric and minimum < value < float('inf')
+    else:
+        in_range = is_numeric and minimum <= value < float('inf')
+    if not in_range:
+        if exclusive_minimum:
+            raise ValueError(f'{name} must be a finite number strictly bigger than {minimum}')
+        if minimum == 0:
+            raise ValueError(f'{name} must be a finite non-negative number')
+        raise ValueError(f'{name} must be a finite number not less than {minimum}')
+
+
 def validate_scalar_handle_value(
     value: float,
     mapping: pd.Series | pd.DataFrame,
@@ -529,6 +586,116 @@ def validate_scalar_handle_value(
     return value
 
 
+UNKNOWN_CATEGORY_MESSAGE = 'Unexpected categories found in column {column}'
+
+
+def get_unknown_categories_mask(values: pd.Series, known_categories: object) -> pd.Series:
+    """Return a boolean mask marking the entries of ``values`` unseen in ``known_categories``.
+
+    The comparison runs on object dtype so exact labels survive input dtype
+    differences (#572, #587), and missing values (NaN/None/pd.NA) are never
+    unknown: they carry their own ``handle_missing`` policy.
+    """
+    is_nan = values.isna()
+    known = pd.Index(known_categories, dtype=object, tupleize_cols=False)
+    return ~values.astype(object).isin(known) & ~is_nan
+
+
+def raise_if_unknown_categories(
+    X: pd.DataFrame,
+    cols: Iterable[Hashable],
+    known_categories: dict,
+) -> None:
+    """Raise the canonical unknown-category error for the first column with unseen entries.
+
+    ``known_categories`` maps each column to the labels seen at fit time: the
+    raw fitted categories for encoders checking their input frame directly, or
+    the fitted ordinal codes for encoders checking the ordinal-encoded frame
+    (there an unseen value is the ``UNKNOWN_SENTINEL`` code, which is never
+    among the fitted codes).
+    """
+    for col in cols:
+        if get_unknown_categories_mask(X[col], known_categories[col]).any():
+            raise ValueError(UNKNOWN_CATEGORY_MESSAGE.format(column=col))
+
+
+def normalize_missing(values: pd.Series | pd.Index) -> pd.Series | pd.Index:
+    """Canonicalize the missing representations (NaN, None, pd.NA) of ``values`` to NaN.
+
+    Fitted statistics key missing values by ``np.nan`` (#609), while transform
+    input may carry any pandas missing representation: an object-dtype column
+    is masked so every representation finds the fitted NaN key. For an index
+    (the keys of a supplied mapping) the keys are rewritten instead; the
+    object-dtype fallback keeps a mapping with distinct-but-NaN-equal keys
+    working on pandas 2 and 3, which infer missing-key dtypes differently.
+    """
+    if isinstance(values, pd.Index):
+        if not (values.hasnans or any(key is None for key in values)):
+            return values
+        cleaned = [np.nan if pd.isna(key) else key for key in values]
+        new_index = pd.Index(cleaned)
+        non_null = [key for key in cleaned if not pd.isna(key)]
+        if not new_index.is_unique and len(set(non_null)) == len(non_null):
+            new_index = pd.Index(cleaned, dtype=object)
+        return new_index
+    if values.dtype == object:
+        return values.mask(values.isna(), np.nan)
+    return values
+
+
+def append_sentinel_row(data: pd.Series | pd.DataFrame, key, value) -> pd.Series | pd.DataFrame:
+    """Enlarge a code-indexed mapping with one sentinel row, without lossy index promotion.
+
+    ``data.loc[key] = value`` promotes an integer-indexed mapping to float64
+    whenever ``key`` is a missing identity (NaN, None, pd.NA); float64 then
+    collapses distinct labels beyond 2**53 precision and breaks the mapping
+    (#577, #581). Integer- and unsigned-indexed mappings are therefore
+    enlarged by rebuilding their index as object dtype instead. Returns the
+    enlarged mapping, rebuilt or not.
+    """
+    if data.index.dtype.kind in 'iu' and pd.isna(key):
+        labels = pd.Index(list(data.index) + [key], dtype=object)
+        if isinstance(data, pd.DataFrame):
+            data = data.reindex(labels)
+            data.iloc[-1] = value
+            return data
+        return pd.Series(list(data) + [value], index=labels)
+    data.loc[key] = value
+    return data
+
+
+def append_unknown_sentinel(values) -> np.ndarray:
+    """Append the unknown-code sentinel to a fitted label array.
+
+    Centralizes the append so the #577/#581 dtype-promotion hazard (an
+    integer label array silently widened to float64 by a non-integer
+    sentinel) has exactly one implementation to guard.
+    """
+    return np.append(values, UNKNOWN_SENTINEL)
+
+
+def fit_category_target_map(series: pd.Series, y: pd.Series) -> pd.DataFrame:
+    """Build the per-category ``sum``/``count`` target statistics of one column.
+
+    The returned frame is indexed by the fitted categories, with missing
+    values collected under a trailing NaN key, so transform-time lookups by
+    label find every fitted level. This is the shared map behind the
+    leave-one-out style encoders.
+    """
+    category = pd.Categorical(series)
+
+    categories = category.categories
+    codes = category.codes.copy()
+
+    codes[codes == -1] = len(categories)
+    categories = [*categories, np.nan]
+
+    return_map = pd.Series(categories, dtype=object)
+
+    result = y.groupby(codes).agg(['sum', 'count'])
+    return result.rename(return_map)
+
+
 def finalize_encoding_mapping(
     estimate: pd.Series | pd.DataFrame,
     values: pd.Series,
@@ -542,7 +709,9 @@ def finalize_encoding_mapping(
     step: the row for the unknown code (``UNKNOWN_SENTINEL``) and the row for
     the missing code (``MISSING_SENTINEL``) are filled according to the
     ``handle_unknown`` / ``handle_missing`` strategies. This helper implements
-    that step once; ``estimate`` is modified in place and returned.
+    that step once; the sentinel rows are appended through
+    ``append_sentinel_row``, so a mapping whose enlargement would promote its
+    index dtype is rebuilt instead of corrupted (#577, #581).
 
     Parameters
     ----------
@@ -565,32 +734,36 @@ def finalize_encoding_mapping(
 
     Returns
     -------
-    The finalized mapping (same object as ``estimate``).
+    The finalized mapping (a new object when its index needed rebuilding).
 
     """
     if handle_unknown == 'return_nan':
-        estimate.loc[UNKNOWN_SENTINEL] = np.nan
+        estimate = append_sentinel_row(estimate, UNKNOWN_SENTINEL, np.nan)
     elif handle_unknown == 'value':
-        estimate.loc[UNKNOWN_SENTINEL] = prior
+        estimate = append_sentinel_row(estimate, UNKNOWN_SENTINEL, prior)
     elif callable(handle_unknown):
-        estimate.loc[UNKNOWN_SENTINEL] = evaluate_handle_callable(
-            handle_unknown, np.nan, values, 'handle_unknown'
+        estimate = append_sentinel_row(
+            estimate, UNKNOWN_SENTINEL, evaluate_handle_callable(
+                handle_unknown, np.nan, values, 'handle_unknown'
+            )
         )
     elif isinstance(handle_unknown, NUMERIC_SCALARS):
         validate_scalar_handle_value(handle_unknown, estimate, 'handle_unknown')
-        estimate.loc[UNKNOWN_SENTINEL] = handle_unknown
+        estimate = append_sentinel_row(estimate, UNKNOWN_SENTINEL, handle_unknown)
 
     if handle_missing == 'return_nan':
         estimate.loc[values.loc[np.nan]] = np.nan
     elif handle_missing == 'value':
-        estimate.loc[MISSING_SENTINEL] = prior
+        estimate = append_sentinel_row(estimate, MISSING_SENTINEL, prior)
     elif callable(handle_missing):
-        estimate.loc[MISSING_SENTINEL] = evaluate_handle_callable(
-            handle_missing, np.nan, values, 'handle_missing'
+        estimate = append_sentinel_row(
+            estimate, MISSING_SENTINEL, evaluate_handle_callable(
+                handle_missing, np.nan, values, 'handle_missing'
+            )
         )
     elif isinstance(handle_missing, NUMERIC_SCALARS):
         validate_scalar_handle_value(handle_missing, estimate, 'handle_missing')
-        estimate.loc[MISSING_SENTINEL] = handle_missing
+        estimate = append_sentinel_row(estimate, MISSING_SENTINEL, handle_missing)
 
     return estimate
 
@@ -943,6 +1116,29 @@ class BaseEncoder(BaseEstimator):
                 df[column] = df[column].astype(dtype)
         return df
 
+    def _inverse_transform_prologue(self, X_in: X_type) -> tuple[pd.DataFrame, list]:
+        """Shared prologue for the inverse_transform implementations of subclasses.
+
+        Fails fast on an unfitted encoder, then unites the input into a deep-copied
+        DataFrame that re-attaches the fitted output names for arraylike input.
+
+        Returns
+        -------
+        (X, cols): the united deep copy and its column names as a list.
+        """
+        # fail fast
+        if self._dim is None:
+            raise ValueError('Must train encoder before it can be used to inverse_transform data')
+
+        # unite the type into pandas dataframe. This makes the input size detection code easier
+        # and make a deep copy
+        X = convert_input(X_in, columns=self.feature_names_out_, deep=True)
+        return X, X.columns.tolist()
+
+    def _inverse_transform_output(self, X: pd.DataFrame) -> np.ndarray | pd.DataFrame:
+        """Shape a decoded frame per the return_df contract."""
+        return X if self.return_df else X.to_numpy()
+
     def _drop_invariants(
         self, df: pd.DataFrame, override_return_df: bool
     ) -> np.ndarray | pd.DataFrame:
@@ -1102,7 +1298,12 @@ class BaseEncoder(BaseEstimator):
         applies to composites unchanged.
         """
         missing = X[list(members)].isna().any(axis=1)
-        parts = X[list(members)].astype(str)
+        # Render integral floats like integers: a member fitted as int64 is often float64
+        # at transform time (one missing value is enough), and str(1.0) != str(1).
+        parts = pd.DataFrame(
+            {member: X[member].astype(object).map(_composite_label) for member in members},
+            index=X.index,
+        )
         joined = parts[members[0]]
         for member in members[1:]:
             joined = joined + '|' + parts[member]

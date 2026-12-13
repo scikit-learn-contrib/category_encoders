@@ -207,13 +207,7 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         p: array, the same size of X_in
 
         """
-        # fail fast
-        if self._dim is None:
-            raise ValueError('Must train encoder before it can be used to inverse_transform data')
-
-        # first check the type and make deep copy; re-attach the fitted output names
-        # for arraylike input, matching the BaseN/OneHot inverse_transform precedent
-        X = util.convert_input(X_in, columns=self.feature_names_out_, deep=True)
+        X, _ = self._inverse_transform_prologue(X_in)
 
         # then make sure that it is the right size
         if X.shape[1] != self._dim:
@@ -226,7 +220,7 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                 raise ValueError(f'Unexpected input dimension {X.shape[1]}, expected {self._dim}')
 
         if not list(self.cols):
-            return X if self.return_df else X.to_numpy()
+            return self._inverse_transform_output(X)
 
         if self.handle_unknown == 'value':
             for col in self.cols:
@@ -251,7 +245,7 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             inverse = pd.Series(data=column_mapping.index, index=column_mapping.values)
             X[switch.get('col')] = X[switch.get('col')].map(inverse).astype(switch.get('data_type'))
 
-        return X if self.return_df else X.to_numpy()
+        return self._inverse_transform_output(X)
 
     @staticmethod
     def ordinal_encoding(
@@ -340,7 +334,7 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             return values.fillna(util.UNKNOWN_SENTINEL)
         if handle_unknown == 'error':
             if unknown_mask.any():
-                raise ValueError(f'Unexpected categories found in column {column}')
+                raise ValueError(util.UNKNOWN_CATEGORY_MESSAGE.format(column=column))
         elif callable(handle_unknown):
             # each unseen raw value is passed to the callable individually, so unlike
             # handle_missing (a single conceptual nan) this bypasses evaluate_handle_callable
@@ -409,13 +403,13 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         )
 
         if handle_missing == 'value' and ~data.index.isna().any():
-            data.loc[nan_identity] = util.MISSING_SENTINEL
+            data = util.append_sentinel_row(data, nan_identity, util.MISSING_SENTINEL)
         elif handle_missing == 'return_nan':
-            data.loc[nan_identity] = util.MISSING_SENTINEL
+            data = util.append_sentinel_row(data, nan_identity, util.MISSING_SENTINEL)
         elif callable(handle_missing) or isinstance(handle_missing, util.NUMERIC_SCALARS):
             # reserve the missing code so transform can replace it with
             # the user's scalar / callable result
-            data.loc[nan_identity] = util.MISSING_SENTINEL
+            data = util.append_sentinel_row(data, nan_identity, util.MISSING_SENTINEL)
 
         return data
 
@@ -448,8 +442,7 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             # that missing values become in _map_column, while pandas >= 3 infers a str
             # index that stores None as NaN. The same supplied mapping would then encode
             # missing values differently depending on the installed pandas version.
-            if mapping.index.hasnans or any(key is None for key in mapping.index):
-                mapping.index = pd.Index([np.nan if pd.isna(key) else key for key in mapping.index])
+            mapping.index = util.normalize_missing(mapping.index)
             mapping_el['mapping'] = mapping
             if 'data_type' not in mapping_el:
                 mapping_el['data_type'] = mapping_el['mapping'].index.dtype

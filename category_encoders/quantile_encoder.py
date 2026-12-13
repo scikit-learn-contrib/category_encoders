@@ -34,7 +34,7 @@ class QuantileEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
         float indicating statistical quantile. ´0.5´ for median.
     m: float
         this is the “m” in the m-probability estimate. Higher value of m results into
-        stronger shrinking. M is non-negative. 0 for no smoothing.
+        stronger shrinking. M must be finite and non-negative. 0 for no smoothing.
     cols: list
         a list of columns to encode, if None, all string columns will be encoded.
     drop_invariant: bool
@@ -165,6 +165,8 @@ class QuantileEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
         self.m = m
 
     def _fit(self, X: pd.DataFrame, y: pd.Series, **kwargs) -> None:
+        util.validate_numeric_param(self.m, 'm')
+
         y = y.astype(float)
 
         self.ordinal_encoder = OrdinalEncoder(
@@ -224,8 +226,13 @@ class QuantileEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
         X = self.ordinal_encoder.transform(X)
 
         if self.handle_unknown == 'error':
-            if X[self.cols].isin([util.UNKNOWN_SENTINEL]).any().any():
-                raise ValueError('Unexpected categories found in dataframe')
+            util.raise_if_unknown_categories(
+                X,
+                self.cols,
+                known_categories={
+                    m['col']: m['mapping'].to_numpy() for m in self.ordinal_encoder.mapping
+                },
+            )
 
         X = self.quantile_encode(X)
         return X
@@ -255,7 +262,7 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
         list of floats indicating the statistical quantiles. Each element represent a column
     m: float
         this is the “m” in the m-probability estimate. Higher value of m results into stronger
-        shrinking. M is non-negative. 0 for no smoothing.
+        shrinking. M must be finite and non-negative. 0 for no smoothing.
     cols: list
         a list of columns to encode, if None, all string columns will be encoded.
     drop_invariant: bool
@@ -391,6 +398,7 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
 
         """
         X, y = util.convert_inputs(X, y)
+        util.validate_numeric_param(self.m, 'm')
         self.feature_names_in_ = X.columns.tolist()
         self.n_features_in_ = len(self.feature_names_in_)
 
@@ -463,7 +471,12 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
                 'This SummaryEncoder instance is not fitted yet: '
                 'must train encoder before it can be used to transform data.'
             )
-        X, y = util.convert_inputs(X, y)
+        # Arraylike input has no column names. The inner encoders were fitted on the
+        # same columns, so they re-attach the fitted names and dtypes (GH #406).
+        columns = self.encoder_list[0]._transform_input_columns(X)
+        X, y = util.convert_inputs(X, y, columns=columns)
+        if columns is not None:
+            X = self.encoder_list[0]._restore_fitted_dtypes(X)
 
         orig_cols = X.columns
         transformed_df = X.copy()

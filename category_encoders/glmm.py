@@ -196,6 +196,7 @@ class GLMMEncoder( util.SupervisedTransformerMixin ,util.BaseEncoder):
         self.binomial_target = binomial_target
 
     def _fit(self, X, y, **kwargs):
+        util.validate_numeric_param(self.sigma, 'sigma')
         y = y.astype(float)
 
         self.ordinal_encoder = OrdinalEncoder(
@@ -211,8 +212,13 @@ class GLMMEncoder( util.SupervisedTransformerMixin ,util.BaseEncoder):
         X = self.ordinal_encoder.transform(X)
 
         if self.handle_unknown == 'error':
-            if X[self.cols].isin([util.UNKNOWN_SENTINEL]).any().any():
-                raise ValueError('Unexpected categories found in dataframe')
+            util.raise_if_unknown_categories(
+                X,
+                self.cols,
+                known_categories={
+                    m['col']: m['mapping'].to_numpy() for m in self.ordinal_encoder.mapping
+                },
+            )
 
         # Loop over the columns and replace the nominal values with the numbers
         X = self._score(X, y)
@@ -232,6 +238,9 @@ class GLMMEncoder( util.SupervisedTransformerMixin ,util.BaseEncoder):
         if self.binomial_target is None:
             if len(y.unique()) <= 2:
                 binomial_target = True
+                # The binomial model needs {0, 1}: code the larger label as 1, like the
+                # label encoding of a non-numeric target, so that e.g. {1, 2} also works.
+                y = (y == y.max()).astype(float)
             else:
                 binomial_target = False
         else:

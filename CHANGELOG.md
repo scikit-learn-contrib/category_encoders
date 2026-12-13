@@ -5,16 +5,90 @@ v.2.13.0
   when ``handle_missing="return_nan"``, including when a missing value was
   absent during fitting (#583).
 
+* Change: the unknown-category error raised at transform time is unified
+  across encoders and now names the offending column:
+  ``Unexpected categories found in column <column name>``. The previous
+  messages (``Columns to be encoded cannot contain new values`` and
+  ``Unexpected categories found in dataframe``) did not say which column
+  held the new values. ``CountEncoder`` keeps its own message (#9).
+
+* Fix: ``NestedCVWrapper.fit_transform`` now supports encoders with
+  ``return_df=False``, preserving input row order for NumPy output (#602).
+
+* Fix: ``GLMMEncoder`` with the default ``binomial_target=None`` accepts any
+  two-valued numeric target, such as ``{1, 2}`` or ``{-1, 1}``. The heuristic chose
+  the binomial model but passed the labels through unchanged, so ``fit`` raised
+  ``ValueError: endog values must be 0 and 1``. The larger label is now coded as 1,
+  as string targets already were (#611).
+
+* Fix: ``LeaveOneOutEncoder`` and ``CatBoostEncoder`` encode ``None`` and ``pd.NA``
+  in an object column with the statistics of the missing category learned at fit
+  time when the fitted labels are numeric. ``transform`` returned NaN for these
+  rows, and ``LeaveOneOutEncoder.fit_transform`` gave them the global mean (#609).
+
+* Fix: ``GrayEncoder`` codes the levels of an ordered pandas ``Categorical`` in
+  their declared order, so neighbouring levels differ by one bit. It used to
+  sort the levels by label, which discarded the declared order (#596).
+
+* Fix: ``NestedCVWrapper`` with an integer ``cv`` uses ``KFold`` for a
+  continuous target and ``StratifiedKFold`` only for binary and multiclass
+  targets. Regression targets failed with the default ``cv=5`` (#595).
+
+* Fix: ``composite_cols`` builds the joint key of an integer member the same way
+  whether the column is ``int64`` or ``float64``. A member fitted as integers and
+  transformed as floats (for example because one row is missing) produced keys
+  such as ``1.0|red`` instead of ``1|red``, so the rows of that frame were encoded
+  as unknown combinations (#607).
+
+* Fix: ``MultiHotEncoder`` now reserves passthrough column names during fitting
+  and appends ``#`` suffixes in both naming modes to avoid generating duplicate
+  column labels or failing with ``drop_invariant=True`` (#586).
+
+
+* Fix: `CatBoostEncoder` now applies `handle_unknown` when unseen labels
+  have a different type from fitted categories, instead of trying to cast them
+  to the fitted dtype first. Missing values retain their separate policy (#587).
+
+* Fix: ``MEstimateEncoder``, ``QuantileEncoder`` and ``SummaryEncoder`` reject
+  negative, non-finite and non-numeric ``m`` values during fitting instead of
+  producing invalid smoothed encodings or failing during arithmetic (#589).
+
+* Fix: ``SummaryEncoder.transform`` accepts arraylike input after a DataFrame
+  fit and re-attaches the fitted column names and dtypes, like the other
+  encoders (GH #406). It previously raised ``ValueError`` because the encoded
+  columns could not be found (#578).
+
+* Fix: ``RankHotEncoder.inverse_transform`` accepts arraylike input, such as the
+  ndarray returned with ``return_df=False``, taking the fitted output names like
+  the ordinal, one-hot and BaseN encoders. It raised ``TypeError: copy() got an
+  unexpected keyword argument 'deep'`` (#590).
+
+* Fix: ``RankHotEncoder.inverse_transform`` honors ``return_df=False`` and returns a
+  NumPy array, like the other ``inverse_transform`` implementations. It returned a
+  data frame regardless of the setting (#5).
+
+* Fix: ``OrdinalEncoder`` and the supervised encoders that build on it accept
+  integer category labels beyond float64 precision (such as ``2**60 + 1`` and
+  ``2**60 + 2``). Adding the missing-value sentinel to the fitted mapping
+  promoted the label index to float64, collapsing distinct labels into one key
+  and raising ``InvalidIndexError: Reindexing only valid with uniquely valued
+  Index objects`` in ``fit``/``transform``. ``CatBoostEncoder`` lost the same
+  labels when appending the missing key to its fitted statistics (#581).
+
 * Fix: ``CatBoostEncoder`` accepts nullable integer columns (``Int64``) that
   contain ``pd.NA``. It raised ``TypeError: float() argument must be a string or
   a real number, not 'NAType'`` in ``fit``; the other encoders already handled
-  these columns.
+  these columns (#579).
+
+* Fix: ``LeaveOneOutEncoder`` preserves boolean, large integer and datetime category
+  labels when constructing its fitted statistics, avoiding lossy float conversion
+  and incompatible dtype promotion while adding the missing-value key (#577).
 
 * Fix: ``HashingEncoder`` supports available OpenSSL algorithms without a named
   hashlib constructor, such as ``sm3`` and ``ripemd160``.
 
 * Fix: ``LeaveOneOutEncoder`` preserves missing integer categories when converting
-  categorical columns for encoding, instead of raising a dtype conversion error.
+  categorical columns for encoding, instead of raising a dtype conversion error (#576).
 
 * Fix: ``LeaveOneOutEncoder`` now applies ``handle_unknown`` when new labels
   have a different type from fitted categories, instead of trying to cast them
@@ -121,6 +195,25 @@ v.2.13.0
 
 * Fix: ``PolynomialWrapper.fit`` and ``NestedCVWrapper.fit`` return the fitted
   wrapper, allowing standard scikit-learn-style chained fitting and inference (#564).
+
+* Fix: the ``independent`` model of ``JamesSteinEncoder`` now uses the squared
+  standard error of each category mean (variance divided by the observation
+  count) and the between-group variance of the category means, as described in
+  its docstring. Previously the shrinkage did not depend on the observation
+  count, so large categories could be shrunk harder than small ones (#584).
+* Fix: the ``independent`` model of ``JamesSteinEncoder`` now subtracts the mean
+  squared standard error from the variance of the observed category means before
+  using it as the variance of the true means (Morris, 1983, Equation 1.20). The
+  observed means include their sampling noise, so the shrinkage was too weak:
+  when all categories share one mean, the encoder kept about half of the noise.
+  With equal counts the model now matches the James-Stein estimator. The fitted
+  output values of ``JamesSteinEncoder`` change for every user as a result (#603).
+* Docs: corrected the source installation and lean-install examples (#540).
+
+* Fix: ``CountEncoder`` with ``handle_missing='return_nan'`` no longer treats
+  missing values as unknown labels. With ``handle_unknown='error'`` it raised
+  during ``fit`` on any data containing a missing value; with
+  ``handle_unknown='value'`` unseen labels were returned as NaN instead of 0 (#594).
 
 v.2.11.2
 ========
