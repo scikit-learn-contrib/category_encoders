@@ -217,7 +217,8 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         return min_tuple_size == max_tuple_size, min_tuple_size
 
     def _fit(self, X: util.X_type, y: util.y_type, **kwargs) -> None:
-        util.validate_numeric_param(self.smoothing, 'smoothing')
+        util.validate_numeric_param(self.smoothing, 'smoothing', exclusive_minimum=True)
+        util.validate_numeric_param(self.min_samples_leaf, 'min_samples_leaf')
         inverted_hierarchy, self.hierarchy_depth = self._generate_inverted_hierarchy()
         if isinstance(inverted_hierarchy, dict):
             X_hier = pd.DataFrame()

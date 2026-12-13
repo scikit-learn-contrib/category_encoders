@@ -210,7 +210,10 @@ class CountEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                 m['mapping'] for m in self.ordinal_encoder.mapping if m['col'] == col
             ][0]
             reversed_ordinal_enc = {v: k for k, v in ordinal_encoding.to_dict().items()}
-            mapping_values.index = mapping_values.index.map(reversed_ordinal_enc)
+            # build an object index so that int labels are not cast to float64 (lossy above 2**53)
+            mapping_values.index = pd.Index(
+                [reversed_ordinal_enc.get(k, np.nan) for k in mapping_values.index], dtype=object
+            )
             self.mapping[col] = mapping_values
 
             if self._handle_missing[col] == 'return_nan':
