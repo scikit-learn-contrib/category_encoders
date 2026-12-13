@@ -332,16 +332,39 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             col_list = col_mapping.columns.tolist()
             insert_at = out_cols.index(col_list[0])
 
-            if base == 1:
-                value_array = np.array([int(col0.split('_')[-1]) for col0 in col_list])
-            else:
-                len0 = len(col_list)
-                value_array = np.array([base ** (len0 - 1 - i) for i in range(len0)])
-            X.insert(insert_at, col, np.dot(X[col_list].values, value_array.T))
+            decoded = self._decode_digits(X[col_list], col_mapping, base)
+            X.insert(insert_at, col, decoded)
             X = X.drop(col_list, axis=1)
             out_cols = X.columns.tolist()
 
         return X
+
+    def _decode_digits(self, X_digits: pd.DataFrame, col_mapping: pd.DataFrame, base: int):
+        """Decode one column's digit matrix back to its ordinal values.
+
+        Subclasses whose code words are not positional values (Gray) override
+        this to inject their own code-word-to-value decode.
+
+        Parameters
+        ----------
+        X_digits : DataFrame
+            The digit columns of one encoded column, in order.
+        col_mapping : DataFrame
+            The fitted mapping for the column, indexed by ordinal value.
+        base : int
+            The base of the transform.
+
+        Returns
+        -------
+        numerical: array-like of ordinal values, one per row of ``X_digits``
+
+        """
+        if base == 1:
+            value_array = np.array([int(col0.split('_')[-1]) for col0 in X_digits.columns])
+        else:
+            len0 = len(X_digits.columns)
+            value_array = np.array([base ** (len0 - 1 - i) for i in range(len0)])
+        return np.dot(X_digits.values, value_array.T)
 
     def col_transform(self, col, digits):
         """The lambda body to transform the column values."""
