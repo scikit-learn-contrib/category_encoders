@@ -233,6 +233,10 @@ v.2.13.0
   during ``fit`` on any data containing a missing value; with
   ``handle_unknown='value'`` unseen labels were returned as NaN instead of 0 (#594).
 
+* Fix: ``CountEncoder`` no longer raises ``InvalidIndexError`` on integer columns
+  holding labels above 2**53. Fitting cast the labels to float64, which merged
+  neighbouring values such as ``2**62`` and ``2**62 + 1`` into one duplicate key (#616).
+
 v.2.11.2
 ========
 
