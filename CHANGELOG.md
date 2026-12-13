@@ -19,6 +19,10 @@ v.2.13.0
   ``a`` values during fitting instead of producing NaN or out-of-range
   encodings (#599).
 
+* Fix: ``HashingEncoder`` rejects non-integer and non-positive
+  ``n_components`` values during fitting instead of failing later in
+  ``transform`` with unhelpful errors (#600).
+
 * Change: the unknown-category error raised at transform time is unified
   across encoders and now names the offending column:
   ``Unexpected categories found in column <column name>``. The previous
