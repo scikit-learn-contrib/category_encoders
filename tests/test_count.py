@@ -429,3 +429,27 @@ class TestCountEncoder(TestCase):
 
         # For 'na_categorical' (normalize=True): float should stay as-is (already a proportion)
         self.assertEqual(enc._min_group_size['na_categorical'], 0.30)
+
+    def test_handle_missing_return_nan_with_handle_unknown_error(self):
+        """Missing values are returned as NaN rather than raising as unknown."""
+        X_fit = pd.DataFrame({'col': ['a', 'a', 'b', np.nan]})
+        enc = encoders.CountEncoder(handle_unknown='error', handle_missing='return_nan')
+        enc.fit(X_fit)
+
+        out = enc.transform(pd.DataFrame({'col': ['a', np.nan, 'b']}))
+        pd.testing.assert_series_equal(
+            out['col'], pd.Series([2.0, np.nan, 1.0], name='col'), check_dtype=False
+        )
+        with self.assertRaises(ValueError):
+            enc.transform(pd.DataFrame({'col': ['unseen']}))
+
+    def test_handle_missing_return_nan_with_handle_unknown_value(self):
+        """Unknown labels are encoded as 0 while missing values stay NaN."""
+        X_fit = pd.DataFrame({'col': ['a', 'a', 'b', np.nan]})
+        enc = encoders.CountEncoder(handle_unknown='value', handle_missing='return_nan')
+        enc.fit(X_fit)
+
+        out = enc.transform(pd.DataFrame({'col': ['a', np.nan, 'unseen']}))
+        pd.testing.assert_series_equal(
+            out['col'], pd.Series([2.0, np.nan, 0.0], name='col'), check_dtype=False
+        )

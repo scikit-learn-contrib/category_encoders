@@ -118,6 +118,21 @@ class TestCompositeCols(TestCase):
 
         np.testing.assert_allclose(result['product|color'].to_numpy(), composite._mean, rtol=1e-12)
 
+    def test_integer_member_matches_after_float_upcast(self):
+        """An integer member read back as float (e.g. after a NaN) keeps its combinations."""
+        X = pd.DataFrame({'store': [1, 1, 2, 2, 1, 2, 1, 2], 'color': list('rbrbrbrb')})
+        y = pd.Series([1, 0, 1, 1, 0, 0, 1, 1])
+        composite = encoders.TargetEncoder(
+            cols=[], composite_cols=[('store', 'color')], min_samples_leaf=1, smoothing=1
+        )
+        fitted = composite.fit(X, y).transform(X)['store|color']
+
+        # a missing store in one row turns the whole column into float64
+        X_new = pd.DataFrame({'store': [1.0, 2.0, np.nan], 'color': ['b', 'r', 'r']})
+        result = composite.transform(X_new)['store|color']
+
+        np.testing.assert_allclose(result.to_numpy(), [fitted[1], fitted[2], composite._mean])
+
     def test_separator_collision_raises(self):
         """A '|' in the data that collapses two combinations must be rejected."""
         X, y = make_dataset()
