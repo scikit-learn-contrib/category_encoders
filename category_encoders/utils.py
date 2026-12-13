@@ -300,8 +300,14 @@ def get_generated_cols(
     return current_cols
 
 
-def get_unique_column_name(name: str, used_names: set[str]) -> str:
-    """Append '#' until a generated column name is unused, then reserve it.
+def get_unique_column_name(
+    name: str,
+    used_names: set[str],
+    reserved: set[str] | None = None,
+    strict: bool = False,
+    collision_message: str | None = None,
+) -> str:
+    """Return a column name that collides with no used or reserved name.
 
     Parameters
     ----------
@@ -309,14 +315,26 @@ def get_unique_column_name(name: str, used_names: set[str]) -> str:
         The proposed encoded column name.
     used_names : set of str
         Previously generated names. Updated with the returned name.
+    reserved : set of str, optional
+        Further names the result must avoid. Unlike `used_names`, the returned
+        name is not added to it.
+    strict : bool
+        Raise ValueError on a collision instead of appending '#' until the name
+        is free.
+    collision_message : str, optional
+        Error text used in strict mode; defaults to a generic message.
 
     Returns
     -------
     str
-        A name that does not duplicate any previously generated column.
+        A name that does not duplicate any used or reserved column.
     """
-    while name in used_names:
-        name += '#'
+    taken = used_names | reserved if reserved else used_names
+    if name in taken:
+        if strict:
+            raise ValueError(collision_message or f'{name!r} is already in use')
+        while name in taken:
+            name += '#'
     used_names.add(name)
     return name
 
@@ -429,13 +447,20 @@ def build_min_group_map(
     ):
         retained_groups = group_sizes.loc[~min_groups_idx]
         if isinstance(min_group_name, str):
-            if min_group_name in retained_groups.index:
-                raise ValueError(f'min_group_name={min_group_name!r} matches a retained category.')
-            lumped_name = min_group_name
+            lumped_name = get_unique_column_name(
+                min_group_name,
+                set(),
+                reserved=set(retained_groups.index),
+                strict=True,
+                collision_message=(
+                    f'min_group_name={min_group_name!r} matches a retained category.'
+                ),
+            )
         else:
             lumped_name = '_'.join(map(str, min_groups.index.astype(str).sort_values()))
-            while lumped_name in retained_groups.index:
-                lumped_name += '#'
+            lumped_name = get_unique_column_name(
+                lumped_name, set(), reserved=set(retained_groups.index)
+            )
         lumping_map = dict.fromkeys(min_groups.index.tolist(), lumped_name)
         retained_groups.loc[lumped_name] = min_groups_sum
 

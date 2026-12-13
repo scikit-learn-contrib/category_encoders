@@ -13,6 +13,7 @@ from category_encoders.utils import (
     flatten_reverse_dict,
     get_categorical_cols,
     get_generated_cols,
+    get_unique_column_name,
 )
 from packaging.version import Version
 from sklearn import __version__ as skl_version
@@ -304,6 +305,39 @@ class TestUtilsMutationHardening(TestCase):
         kept, lumped = build_min_group_map(sizes, 1, None, None)
         self.assertEqual({'a': 0, 'b': 0, 'c': 5}, kept.to_dict())
         self.assertEqual({}, lumped)
+
+    def test_get_unique_column_name_appends_suffix_and_reserves(self):
+        """Collisions get '#' appended until free, and the result is reserved."""
+        used_names = {'a', 'a#'}
+        self.assertEqual('a##', get_unique_column_name('a', used_names))
+        self.assertIn('a##', used_names)
+
+    def test_get_unique_column_name_reserved_names_are_avoided_not_mutated(self):
+        """Reserved names are avoided but the helper does not add the result to them."""
+        used_names: set[str] = set()
+        reserved = {'a', 'a#'}
+        self.assertEqual('a##', get_unique_column_name('a', used_names, reserved=reserved))
+        self.assertEqual({'a##'}, used_names)
+        self.assertEqual({'a', 'a#'}, reserved)
+
+    def test_get_unique_column_name_strict_mode_raises_on_collision(self):
+        """Strict mode raises instead of appending '#'."""
+        with self.assertRaisesRegex(ValueError, 'already in use'):
+            get_unique_column_name('a', {'a'}, strict=True)
+
+    def test_build_min_group_map_auto_name_suffixes_away_from_retained_groups(self):
+        """An auto-generated leftovers name gets '#' until it misses retained groups."""
+        sizes = pd.Series([1, 1, 5, 5], index=['a_b', 'a_b#', 'a_b_a_b#', 'c'])
+        kept, lumped = build_min_group_map(sizes, 3, None, None)
+        self.assertEqual('a_b_a_b##', lumped['a_b'])
+        self.assertEqual('a_b_a_b##', lumped['a_b#'])
+        self.assertEqual({'a_b_a_b##': 2, 'a_b_a_b#': 5, 'c': 5}, kept.to_dict())
+
+    def test_build_min_group_map_explicit_name_matching_retained_group_raises(self):
+        """An explicit leftovers name colliding with a retained group raises."""
+        sizes = pd.Series([1, 1, 5, 5], index=['x', 'y', 'A_B', 'c'])
+        with self.assertRaisesRegex(ValueError, r"min_group_name='A_B'.*retained"):
+            build_min_group_map(sizes, 3, 'A_B', None)
 
     def test_get_generated_cols_returns_encoded_and_to_transform_columns(self):
         """get_generated_cols unions encoded and to-transform columns."""
