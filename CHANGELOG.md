@@ -7,6 +7,12 @@ Unreleased
 v.2.13.0
 ========
 
+* Fix: ``GLMMEncoder`` with the default ``binomial_target=None`` accepts any
+  two-valued numeric target, such as ``{1, 2}`` or ``{-1, 1}``. The heuristic chose
+  the binomial model but passed the labels through unchanged, so ``fit`` raised
+  ``ValueError: endog values must be 0 and 1``. The larger label is now coded as 1,
+  as string targets already were.
+
 * Fix: ``LeaveOneOutEncoder`` and ``CatBoostEncoder`` encode ``None`` and ``pd.NA``
   in an object column with the statistics of the missing category learned at fit
   time when the fitted labels are numeric. ``transform`` returned NaN for these
