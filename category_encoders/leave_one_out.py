@@ -142,6 +142,8 @@ class LeaveOneOutEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         self.sigma = sigma
 
     def _fit(self, X, y, **kwargs):
+        if self.sigma is not None:
+            util.validate_numeric_param(self.sigma, 'sigma')
         y = y.astype(float)
         categories = self.fit_leave_one_out(X, y, cols=self.cols)
         self.mapping = categories

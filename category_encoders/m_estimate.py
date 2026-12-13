@@ -163,8 +163,8 @@ class MEstimateEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         self.m = m
 
     def _fit(self, X, y, **kwargs):
-        if not isinstance(self.m, util.NUMERIC_SCALARS) or not 0 <= self.m < float('inf'):
-            raise ValueError('m must be a finite non-negative number')
+        util.validate_numeric_param(self.m, 'm')
+        util.validate_numeric_param(self.sigma, 'sigma')
 
         self.ordinal_encoder = OrdinalEncoder(
             verbose=self.verbose, cols=self.cols, handle_unknown='value', handle_missing='value'

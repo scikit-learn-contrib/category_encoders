@@ -152,6 +152,8 @@ class WOEEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         self.regularization = regularization
 
     def _fit(self, X, y, **kwargs):
+        util.validate_numeric_param(self.sigma, 'sigma')
+        util.validate_numeric_param(self.regularization, 'regularization')
         # The label must be binary with values {0,1}
         y = pd.Series(y)
         util.validate_binary_target(y)

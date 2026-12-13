@@ -147,8 +147,7 @@ class CountTargetEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
         # complex) is a continuous target and out of scope for v1.
         if not (pd.api.types.is_bool_dtype(y) or pd.api.types.is_integer_dtype(y)):
             raise NotImplementedError(self._CONTINUOUS_TARGET_MSG)
-        if self.smoothing <= 0:
-            raise ValueError('smoothing must be strictly bigger than 0.')
+        util.validate_numeric_param(self.smoothing, 'smoothing', exclusive_minimum=True)
 
         self.ordinal_encoder = OrdinalEncoder(
             verbose=self.verbose, cols=self.cols, handle_unknown='value', handle_missing='value'

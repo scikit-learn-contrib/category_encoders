@@ -196,6 +196,7 @@ class GLMMEncoder( util.SupervisedTransformerMixin ,util.BaseEncoder):
         self.binomial_target = binomial_target
 
     def _fit(self, X, y, **kwargs):
+        util.validate_numeric_param(self.sigma, 'sigma')
         y = y.astype(float)
 
         self.ordinal_encoder = OrdinalEncoder(

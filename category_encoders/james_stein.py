@@ -212,6 +212,7 @@ class JamesSteinEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         self.model = model
 
     def _fit(self, X, y, **kwargs):
+        util.validate_numeric_param(self.sigma, 'sigma')
         self.ordinal_encoder = OrdinalEncoder(
             verbose=self.verbose, cols=self.cols, handle_unknown='value', handle_missing='value'
         )

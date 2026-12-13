@@ -515,6 +515,31 @@ def validate_binary_target(y: pd.Series) -> None:
         )
 
 
+def validate_numeric_param(
+    value: float,
+    name: str,
+    minimum: float = 0,
+    exclusive_minimum: bool = False,
+) -> None:
+    """Raise ValueError unless value is a finite real number above the given bound.
+
+    Shared fit-time check for numeric hyperparameters (m, sigma, regularization,
+    smoothing). Validation happens at fit time only: scikit-learn's contract
+    keeps ``__init__`` free of validation so ``set_params``/``clone`` stay trivial.
+    """
+    is_numeric = isinstance(value, NUMERIC_SCALARS)
+    if exclusive_minimum:
+        in_range = is_numeric and minimum < value < float('inf')
+    else:
+        in_range = is_numeric and minimum <= value < float('inf')
+    if not in_range:
+        if exclusive_minimum:
+            raise ValueError(f'{name} must be a finite number strictly bigger than {minimum}')
+        if minimum == 0:
+            raise ValueError(f'{name} must be a finite non-negative number')
+        raise ValueError(f'{name} must be a finite number not less than {minimum}')
+
+
 def validate_scalar_handle_value(
     value: float,
     mapping: pd.Series | pd.DataFrame,
