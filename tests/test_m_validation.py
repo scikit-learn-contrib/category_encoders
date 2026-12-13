@@ -115,20 +115,24 @@ def test_valid_regularization_fits(regularization):
     assert result.shape == X.shape
 
 
-@pytest.mark.parametrize('smoothing', [-2, -0.5, np.nan, np.inf, -np.inf, '1', None, 1j, [1]])
+@pytest.mark.parametrize(
+    'smoothing', [-2, -0.5, 0, np.nan, np.inf, -np.inf, '1', None, 1j, [1]]
+)
 def test_invalid_target_encoder_smoothing_is_rejected_at_fit(smoothing):
     """Reject invalid TargetEncoder smoothing at fit time."""
     X = pd.DataFrame({'category': ['a', 'a', 'b', 'b', 'b']})
     y = pd.Series([1.0, 3.0, 8.0, 10.0, 12.0])
     encoder = TargetEncoder(smoothing=smoothing)
 
-    with pytest.raises(ValueError, match='smoothing must be a finite non-negative number'):
+    with pytest.raises(
+        ValueError, match='smoothing must be a finite number strictly bigger than 0'
+    ):
         encoder.fit(X, y)
 
 
-@pytest.mark.parametrize('smoothing', [0, 0.5, 10, np.int64(2), np.float64(2)])
+@pytest.mark.parametrize('smoothing', [0.5, 10, np.int64(2), np.float64(2)])
 def test_valid_target_encoder_smoothing_fits(smoothing):
-    """Keep zero and finite non-negative TargetEncoder smoothing fitting cleanly."""
+    """Keep finite positive TargetEncoder smoothing fitting cleanly."""
     X = pd.DataFrame({'category': ['a', 'a', 'b', 'b', 'b']})
     y = pd.Series([1.0, 3.0, 8.0, 10.0, 12.0])
     encoder = TargetEncoder(smoothing=smoothing)

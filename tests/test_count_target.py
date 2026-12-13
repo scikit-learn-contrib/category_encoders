@@ -92,6 +92,24 @@ class TestCountTargetEncoder(TestCase):
         with self.assertRaises(ValueError):
             encoders.CountTargetEncoder(smoothing=0).fit(train, [1, 0])
 
+    def test_smoothing_must_be_finite(self):
+        """NaN/inf smoothing would silently produce NaN or prior-only values."""
+        train = pd.DataFrame({'city': ['chicago', 'denver']})
+        for smoothing in (float('nan'), float('inf')):
+            with self.subTest(smoothing=smoothing):
+                with self.assertRaisesRegex(ValueError, 'smoothing'):
+                    encoders.CountTargetEncoder(smoothing=smoothing).fit(train, [1, 0])
+
+    def test_min_samples_leaf_must_be_finite_and_non_negative(self):
+        """Negative or non-finite min_samples_leaf is rejected."""
+        train = pd.DataFrame({'city': ['chicago', 'denver']})
+        for min_samples_leaf in (-1, float('nan'), float('inf')):
+            with self.subTest(min_samples_leaf=min_samples_leaf):
+                with self.assertRaisesRegex(ValueError, 'min_samples_leaf'):
+                    encoders.CountTargetEncoder(min_samples_leaf=min_samples_leaf).fit(
+                        train, [1, 0]
+                    )
+
     def test_counts_stored_per_class(self):
         """Fit stores the per-class counts indexed by the original categories."""
         train = pd.DataFrame({'c1': ['a', 'a', 'b', 'b', 'c', 'c', 'c']})
