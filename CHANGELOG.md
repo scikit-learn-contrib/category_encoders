@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: ``BackwardDifferenceEncoder``, ``HelmertEncoder``, ``PolynomialEncoder``
+  and ``SumEncoder`` no longer emit a missing-value sentinel column when fitted on
+  clean data with ``handle_missing='error'`` or ``handle_missing='return_nan'``
+  (#593).
+
 * Fix: ``NestedCVWrapper.fit_transform`` now supports encoders with
   ``return_df=False``, preserving input row order for NumPy output.
 
