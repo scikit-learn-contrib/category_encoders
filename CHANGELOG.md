@@ -1,3 +1,10 @@
+Unreleased
+==========
+
+* Fix: ``LeaveOneOutEncoder`` and ``CatBoostEncoder`` reject non-finite,
+  negative and non-numeric ``sigma`` values during fitting instead of
+  producing NaN or infinite encodings or bare numpy errors (#601).
+
 v.2.13.0
 ========
 
