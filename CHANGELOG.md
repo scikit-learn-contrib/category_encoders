@@ -7,6 +7,10 @@ Unreleased
 v.2.13.0
 ========
 
+* Fix: ``NestedCVWrapper`` with an integer ``cv`` uses ``KFold`` for a
+  continuous target and ``StratifiedKFold`` only for binary and multiclass
+  targets. Regression targets failed with the default ``cv=5`` (#595).
+
 * Fix: ``composite_cols`` builds the joint key of an integer member the same way
   whether the column is ``int64`` or ``float64``. A member fitted as integers and
   transformed as floats (for example because one row is missing) produced keys
