@@ -1,22 +1,19 @@
-Unreleased
-==========
-
-* Fix: ``NestedCVWrapper.fit_transform`` now supports encoders with
-  ``return_df=False``, preserving input row order for NumPy output.
-
 v.2.13.0
 ========
+
+* Fix: ``NestedCVWrapper.fit_transform`` now supports encoders with
+  ``return_df=False``, preserving input row order for NumPy output (#602).
 
 * Fix: ``GLMMEncoder`` with the default ``binomial_target=None`` accepts any
   two-valued numeric target, such as ``{1, 2}`` or ``{-1, 1}``. The heuristic chose
   the binomial model but passed the labels through unchanged, so ``fit`` raised
   ``ValueError: endog values must be 0 and 1``. The larger label is now coded as 1,
-  as string targets already were.
+  as string targets already were (#611).
 
 * Fix: ``LeaveOneOutEncoder`` and ``CatBoostEncoder`` encode ``None`` and ``pd.NA``
   in an object column with the statistics of the missing category learned at fit
   time when the fitted labels are numeric. ``transform`` returned NaN for these
-  rows, and ``LeaveOneOutEncoder.fit_transform`` gave them the global mean.
+  rows, and ``LeaveOneOutEncoder.fit_transform`` gave them the global mean (#609).
 
 * Fix: ``GrayEncoder`` codes the levels of an ordered pandas ``Categorical`` in
   their declared order, so neighbouring levels differ by one bit. It used to
@@ -30,7 +27,7 @@ v.2.13.0
   whether the column is ``int64`` or ``float64``. A member fitted as integers and
   transformed as floats (for example because one row is missing) produced keys
   such as ``1.0|red`` instead of ``1|red``, so the rows of that frame were encoded
-  as unknown combinations.
+  as unknown combinations (#607).
 
 * Fix: ``MultiHotEncoder`` now reserves passthrough column names during fitting
   and appends ``#`` suffixes in both naming modes to avoid generating duplicate
@@ -194,13 +191,14 @@ v.2.13.0
   using it as the variance of the true means (Morris, 1983, Equation 1.20). The
   observed means include their sampling noise, so the shrinkage was too weak:
   when all categories share one mean, the encoder kept about half of the noise.
-  With equal counts the model now matches the James-Stein estimator.
+  With equal counts the model now matches the James-Stein estimator. The fitted
+  output values of ``JamesSteinEncoder`` change for every user as a result (#603).
 * Docs: corrected the source installation and lean-install examples (#540).
 
 * Fix: ``CountEncoder`` with ``handle_missing='return_nan'`` no longer treats
   missing values as unknown labels. With ``handle_unknown='error'`` it raised
   during ``fit`` on any data containing a missing value; with
-  ``handle_unknown='value'`` unseen labels were returned as NaN instead of 0.
+  ``handle_unknown='value'`` unseen labels were returned as NaN instead of 0 (#594).
 
 v.2.11.2
 ========
