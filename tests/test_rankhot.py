@@ -110,6 +110,19 @@ class TestRankHotEncoder(TestCase):
         inv_tf = enc.inverse_transform(t_f)
         th.verify_inverse_transform(X, inv_tf)
 
+    def test_inverse_transform_arraylike(self):
+        """Inverse transform accepts the ndarray produced by ``return_df=False``."""
+        df = pd.DataFrame(
+            {'a': ['x', 'y', 'z', 'x'], 'b': ['p', 'q', 'p', 'r'], 'keep': [1, 2, 3, 4]}
+        )
+        enc = encoders.RankHotEncoder(cols=['a', 'b'], return_df=False)
+        encoded = enc.fit_transform(df)
+        self.assertIsInstance(encoded, np.ndarray)
+        restored = enc.inverse_transform(encoded)
+        pd.testing.assert_frame_equal(restored, df)
+        restored_list = enc.inverse_transform(encoded.tolist())
+        pd.testing.assert_frame_equal(restored_list, df)
+
     def test_inverse_transform_cols_not_in_frame_order(self):
         """Inverse transform restores every column when cols differ from the frame order."""
         df = pd.DataFrame(

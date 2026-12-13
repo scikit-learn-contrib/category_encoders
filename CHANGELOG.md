@@ -1,3 +1,9 @@
+Unreleased
+==========
+
+* Fix: ``NestedCVWrapper.fit_transform`` now supports encoders with
+  ``return_df=False``, preserving input row order for NumPy output.
+
 v.2.13.0
 ========
 
@@ -6,6 +12,12 @@ v.2.13.0
   the binomial model but passed the labels through unchanged, so ``fit`` raised
   ``ValueError: endog values must be 0 and 1``. The larger label is now coded as 1,
   as string targets already were.
+
+* Fix: ``composite_cols`` builds the joint key of an integer member the same way
+  whether the column is ``int64`` or ``float64``. A member fitted as integers and
+  transformed as floats (for example because one row is missing) produced keys
+  such as ``1.0|red`` instead of ``1|red``, so the rows of that frame were encoded
+  as unknown combinations.
 
 * Fix: ``MultiHotEncoder`` now reserves passthrough column names during fitting
   and appends ``#`` suffixes in both naming modes to avoid generating duplicate
@@ -23,6 +35,11 @@ v.2.13.0
   fit and re-attaches the fitted column names and dtypes, like the other
   encoders (GH #406). It previously raised ``ValueError`` because the encoded
   columns could not be found (#578).
+
+* Fix: ``RankHotEncoder.inverse_transform`` accepts arraylike input, such as the
+  ndarray returned with ``return_df=False``, taking the fitted output names like
+  the ordinal, one-hot and BaseN encoders. It raised ``TypeError: copy() got an
+  unexpected keyword argument 'deep'`` (#590).
 
 * Fix: ``OrdinalEncoder`` and the supervised encoders that build on it accept
   integer category labels beyond float64 precision (such as ``2**60 + 1`` and
@@ -158,7 +175,18 @@ v.2.13.0
   count) and the between-group variance of the category means, as described in
   its docstring. Previously the shrinkage did not depend on the observation
   count, so large categories could be shrunk harder than small ones (#584).
+* Fix: the ``independent`` model of ``JamesSteinEncoder`` now subtracts the mean
+  squared standard error from the variance of the observed category means before
+  using it as the variance of the true means (Morris, 1983, Equation 1.20). The
+  observed means include their sampling noise, so the shrinkage was too weak:
+  when all categories share one mean, the encoder kept about half of the noise.
+  With equal counts the model now matches the James-Stein estimator.
 * Docs: corrected the source installation and lean-install examples (#540).
+
+* Fix: ``CountEncoder`` with ``handle_missing='return_nan'`` no longer treats
+  missing values as unknown labels. With ``handle_unknown='error'`` it raised
+  during ``fit`` on any data containing a missing value; with
+  ``handle_unknown='value'`` unseen labels were returned as NaN instead of 0.
 
 v.2.11.2
 ========
