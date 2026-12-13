@@ -107,8 +107,13 @@ class BaseContrastEncoder(util.UnsupervisedTransformerMixin, util.BaseEncoder):
     def _transform(self, X) -> pd.DataFrame:
         X = self.ordinal_encoder.transform(X)
         if self.handle_unknown == 'error':
-            if X[self.cols].isin([util.UNKNOWN_SENTINEL]).any().any():
-                raise ValueError('Columns to be encoded cannot contain new values')
+            util.raise_if_unknown_categories(
+                X,
+                self.cols,
+                known_categories={
+                    m['col']: m['mapping'].to_numpy() for m in self.ordinal_encoder.mapping
+                },
+            )
 
         X = self.transform_contrast_coding(X, mapping=self.mapping)
         return X

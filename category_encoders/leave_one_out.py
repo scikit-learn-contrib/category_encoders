@@ -201,7 +201,7 @@ class LeaveOneOutEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
             level_notunique = colmap['count'] > 1
 
             is_nan = X[col].isna()
-            is_unknown_value = ~X[col].isin(colmap.index) & ~is_nan
+            is_unknown_value = util.get_unknown_categories_mask(X[col], colmap.index)
             missing_unseen = not colmap.index.isna().any()
 
             if isinstance(X[col].dtype, pd.CategoricalDtype):
@@ -211,7 +211,7 @@ class LeaveOneOutEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
                 X[col] = X[col].mask(is_nan, np.nan)
 
             if self.handle_unknown == 'error' and is_unknown_value.any():
-                raise ValueError('Columns to be encoded cannot contain new values')
+                raise ValueError(util.UNKNOWN_CATEGORY_MESSAGE.format(column=col))
 
             if (
                 y is None

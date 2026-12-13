@@ -334,7 +334,7 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             return values.fillna(util.UNKNOWN_SENTINEL)
         if handle_unknown == 'error':
             if unknown_mask.any():
-                raise ValueError(f'Unexpected categories found in column {column}')
+                raise ValueError(util.UNKNOWN_CATEGORY_MESSAGE.format(column=column))
         elif callable(handle_unknown):
             # each unseen raw value is passed to the callable individually, so unlike
             # handle_missing (a single conceptual nan) this bypasses evaluate_handle_callable

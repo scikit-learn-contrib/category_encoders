@@ -260,8 +260,13 @@ class OneHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         )
 
         if self.handle_unknown == 'error':
-            if X[self.cols].isin([util.UNKNOWN_SENTINEL]).any().any():
-                raise ValueError('Columns to be encoded cannot contain new values')
+            util.raise_if_unknown_categories(
+                X,
+                self.cols,
+                known_categories={
+                    m['col']: m['mapping'].to_numpy() for m in self.ordinal_encoder.mapping
+                },
+            )
 
         X = self.get_dummies(X)
         return X

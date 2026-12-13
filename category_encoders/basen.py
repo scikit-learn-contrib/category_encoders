@@ -204,8 +204,13 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         X_out = self.ordinal_encoder.transform(X)
 
         if self.handle_unknown == 'error':
-            if X_out[self.cols].isin([util.UNKNOWN_SENTINEL]).any().any():
-                raise ValueError('Columns to be encoded cannot contain new values')
+            util.raise_if_unknown_categories(
+                X_out,
+                self.cols,
+                known_categories={
+                    m['col']: m['mapping'].to_numpy() for m in self.ordinal_encoder.mapping
+                },
+            )
 
         X_out = self.basen_encode(X_out, cols=self.cols)
         return X_out

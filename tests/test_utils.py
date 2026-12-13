@@ -6,6 +6,8 @@ import numpy as np
 import pandas as pd
 import pytest
 from category_encoders.utils import (
+    UNKNOWN_CATEGORY_MESSAGE,
+    UNKNOWN_SENTINEL,
     BaseEncoder,
     build_min_group_map,
     convert_input_vector,
@@ -14,6 +16,8 @@ from category_encoders.utils import (
     get_categorical_cols,
     get_generated_cols,
     get_unique_column_name,
+    get_unknown_categories_mask,
+    raise_if_unknown_categories,
 )
 from packaging.version import Version
 from sklearn import __version__ as skl_version
@@ -419,3 +423,42 @@ class TestUtilsMutationHardening(TestCase):
         np.testing.assert_array_equal(
             np.array(['str_col', 'num']), encoder.get_feature_names_in()
         )
+
+
+class TestUnknownCategoryHelpers(TestCase):
+    """Tests for the shared unknown-category predicate and canonical error."""
+
+    def test_unknown_mask_flags_only_unseen_non_missing_values(self):
+        """Unseen labels are flagged; fitted labels and missing values are not."""
+        values = pd.Series(['a', 'b', None, np.nan, 'a', 'c'], index=[5, 3, 1, 0, 2, 4])
+        mask = get_unknown_categories_mask(values, pd.Index(['a', 'b']))
+        np.testing.assert_array_equal(mask.to_numpy(), [False, False, False, False, False, True])
+
+    def test_unknown_mask_preserves_exact_labels_across_dtypes(self):
+        """Labels that a numeric comparison would merge stay distinct (#572, #587)."""
+        values = pd.Series([1, '1', 2**53 + 2], dtype=object)
+        mask = get_unknown_categories_mask(values, pd.Index([1, 2**53 + 1]))
+        np.testing.assert_array_equal(mask.to_numpy(), [False, True, True])
+
+    def test_unknown_mask_on_ordinal_codes(self):
+        """The fitted ordinal codes are the known labels; the unknown sentinel is not."""
+        fitted_codes = np.array([1, 2, -2])  # two category codes plus the missing code
+        values = pd.Series([1.0, -1.0, -2.0, np.nan, 2.0])
+        mask = get_unknown_categories_mask(values, fitted_codes)
+        np.testing.assert_array_equal(mask.to_numpy(), [False, True, False, False, False])
+
+    def test_raise_if_unknown_categories_names_the_column(self):
+        """The canonical error names the first column holding an unseen label."""
+        X = pd.DataFrame({'a': ['x'], 'b': ['new']})
+        known = {'a': np.array(['x']), 'b': np.array(['y', 'z'])}
+        with pytest.raises(ValueError, match='Unexpected categories found in column b'):
+            raise_if_unknown_categories(X, ['a', 'b'], known_categories=known)
+
+    def test_canonical_message_formatting(self):
+        """The message template fills the column name and matches the ordinal wording."""
+        self.assertEqual(
+            UNKNOWN_CATEGORY_MESSAGE.format(column='col1'),
+            'Unexpected categories found in column col1',
+        )
+        self.assertNotIn(str(UNKNOWN_SENTINEL), UNKNOWN_CATEGORY_MESSAGE.format(column='col1'))
+

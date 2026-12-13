@@ -1,6 +1,13 @@
 v.2.13.0
 ========
 
+* Change: the unknown-category error raised at transform time is unified
+  across encoders and now names the offending column:
+  ``Unexpected categories found in column <column name>``. The previous
+  messages (``Columns to be encoded cannot contain new values`` and
+  ``Unexpected categories found in dataframe``) did not say which column
+  held the new values. ``CountEncoder`` keeps its own message (#9).
+
 * Fix: ``NestedCVWrapper.fit_transform`` now supports encoders with
   ``return_df=False``, preserving input row order for NumPy output (#602).
 

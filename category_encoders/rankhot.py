@@ -177,8 +177,13 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         input_cols = X.columns.tolist()
 
         if self.handle_unknown == 'error':
-            if X[self.cols].isin([util.UNKNOWN_SENTINEL]).any().any():
-                raise ValueError('Columns to be encoded cannot contain new values')
+            util.raise_if_unknown_categories(
+                X,
+                self.cols,
+                known_categories={
+                    m['col']: m['mapping'].to_numpy() for m in self.ordinal_encoder.mapping
+                },
+            )
 
         for switch, _ordinal_switch in zip(
             self.mapping, self.ordinal_encoder.category_mapping, strict=False

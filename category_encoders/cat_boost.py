@@ -185,10 +185,10 @@ class CatBoostEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
                 # None and pd.NA must find the NaN key of the fitted statistics
                 X[col] = X[col].mask(is_nan, np.nan)
             # Compare as objects to preserve exact labels across input dtypes.
-            is_unknown_value = ~X[col].astype(object).isin(unique_train.astype(object)) & ~is_nan
+            is_unknown_value = util.get_unknown_categories_mask(X[col], unique_train)
 
             if self.handle_unknown == 'error' and is_unknown_value.any():
-                raise ValueError('Columns to be encoded cannot contain new values')
+                raise ValueError(util.UNKNOWN_CATEGORY_MESSAGE.format(column=col))
 
             if (
                 y is None

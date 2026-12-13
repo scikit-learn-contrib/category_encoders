@@ -6,7 +6,7 @@ import warnings
 from abc import abstractmethod
 from dataclasses import dataclass, fields
 from enum import Enum, auto
-from typing import Callable, Hashable, Sequence
+from typing import Callable, Hashable, Iterable, Sequence
 
 import numpy as np
 import pandas as pd
@@ -584,6 +584,39 @@ def validate_scalar_handle_value(
             'Choose a value outside the generated labels.'
         )
     return value
+
+
+UNKNOWN_CATEGORY_MESSAGE = 'Unexpected categories found in column {column}'
+
+
+def get_unknown_categories_mask(values: pd.Series, known_categories: object) -> pd.Series:
+    """Return a boolean mask marking the entries of ``values`` unseen in ``known_categories``.
+
+    The comparison runs on object dtype so exact labels survive input dtype
+    differences (#572, #587), and missing values (NaN/None/pd.NA) are never
+    unknown: they carry their own ``handle_missing`` policy.
+    """
+    is_nan = values.isna()
+    known = pd.Index(known_categories, dtype=object, tupleize_cols=False)
+    return ~values.astype(object).isin(known) & ~is_nan
+
+
+def raise_if_unknown_categories(
+    X: pd.DataFrame,
+    cols: Iterable[Hashable],
+    known_categories: dict,
+) -> None:
+    """Raise the canonical unknown-category error for the first column with unseen entries.
+
+    ``known_categories`` maps each column to the labels seen at fit time: the
+    raw fitted categories for encoders checking their input frame directly, or
+    the fitted ordinal codes for encoders checking the ordinal-encoded frame
+    (there an unseen value is the ``UNKNOWN_SENTINEL`` code, which is never
+    among the fitted codes).
+    """
+    for col in cols:
+        if get_unknown_categories_mask(X[col], known_categories[col]).any():
+            raise ValueError(UNKNOWN_CATEGORY_MESSAGE.format(column=col))
 
 
 def finalize_encoding_mapping(
