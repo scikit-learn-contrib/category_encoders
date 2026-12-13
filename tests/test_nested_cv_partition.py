@@ -117,3 +117,36 @@ def test_partition_encodings_match_fold_means(data, cv, duplicate_index):
     pd.testing.assert_frame_equal(wrapper.transform(X), full_data)
     pd.testing.assert_frame_equal(X, original)
     pd.testing.assert_series_equal(y, original_y)
+
+
+@pytest.mark.parametrize('array_input', [False, True])
+def test_array_output_preserves_fold_means_and_row_order(data, array_input):
+    """NumPy output uses held-out means for training and full-data means for inference."""
+    X, y = data
+    X.index = y.index = np.arange(len(X)) % 3
+    cv = FixedCV([[11, 9, 7, 5], [3, 1, 10, 8], [6, 4, 2, 0]])
+    expected = np.empty(len(X))
+    for train, test in cv.split(X, y):
+        means = y.iloc[train].groupby(X.iloc[train]['cat']).mean()
+        expected[test] = X.iloc[test]['cat'].map(means)
+
+    features = X.to_numpy() if array_input else X
+    encoder = LeaveOneOutEncoder(cols=[0 if array_input else 'cat'], return_df=False)
+    wrapper = NestedCVWrapper(encoder, cv=cv)
+    train_out, test_out = wrapper.fit_transform(features, y, X_test=features)
+
+    assert isinstance(train_out, np.ndarray)
+    assert isinstance(test_out, np.ndarray)
+    np.testing.assert_allclose(train_out[:, 0].astype(float), expected)
+    np.testing.assert_array_equal(train_out[:, 1], X['row'])
+    np.testing.assert_array_equal(test_out, encoder.fit(features, y).transform(features))
+
+
+def test_array_output_rejects_different_features_of_equal_width():
+    """Two folds can each keep one column without keeping the same column."""
+    X = pd.DataFrame({'a': list('aaaabbcc'), 'b': list('bbccaaaa')})
+    encoder = LeaveOneOutEncoder(drop_invariant=True, return_df=False)
+    wrapper = NestedCVWrapper(encoder, cv=KFold(n_splits=2))
+
+    with pytest.raises(ValueError, match='same features'):
+        wrapper.fit_transform(X, [0, 0, 1, 1] * 2)
