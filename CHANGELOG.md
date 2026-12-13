@@ -213,7 +213,7 @@ v.2.13.0
 
 * Fix: ``CountEncoder`` no longer raises ``InvalidIndexError`` on integer columns
   holding labels above 2**53. Fitting cast the labels to float64, which merged
-  neighbouring values such as ``2**62`` and ``2**62 + 1`` into one duplicate key (#PR).
+  neighbouring values such as ``2**62`` and ``2**62 + 1`` into one duplicate key (#616).
 
 v.2.11.2
 ========
