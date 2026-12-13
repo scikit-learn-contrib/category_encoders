@@ -7,6 +7,10 @@ Unreleased
 v.2.13.0
 ========
 
+* Fix: ``GrayEncoder`` codes the levels of an ordered pandas ``Categorical`` in
+  their declared order, so neighbouring levels differ by one bit. It used to
+  sort the levels by label, which discarded the declared order (#596).
+
 * Fix: ``NestedCVWrapper`` with an integer ``cv`` uses ``KFold`` for a
   continuous target and ``StratifiedKFold`` only for binary and multiclass
   targets. Regression targets failed with the default ``cv=5`` (#595).
@@ -20,6 +24,7 @@ v.2.13.0
 * Fix: ``MultiHotEncoder`` now reserves passthrough column names during fitting
   and appends ``#`` suffixes in both naming modes to avoid generating duplicate
   column labels or failing with ``drop_invariant=True`` (#586).
+
 
 * Fix: `CatBoostEncoder` now applies `handle_unknown` when unseen labels
   have a different type from fitted categories, instead of trying to cast them
