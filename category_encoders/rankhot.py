@@ -265,6 +265,15 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         if self._dim is None:
             raise ValueError('Must train encoder before it can be used to inverse_transform data')
 
+        if isinstance(X_in, (np.ndarray, list)):
+            input_shape = np.asarray(X_in).shape
+            if len(input_shape) == 2:
+                expected_width = len(self.feature_names_out_)
+                if input_shape[1] != expected_width:
+                    raise ValueError(
+                        f'Unexpected input dimension {input_shape[1]}, expected {expected_width}'
+                    )
+
         X = util.convert_input(X_in, columns=self.feature_names_out_, deep=True)
         cols = X.columns.tolist()
 
