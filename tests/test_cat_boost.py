@@ -162,6 +162,19 @@ def test_cat_boost_nullable_integer_missing_at_transform():
     np.testing.assert_allclose(encoded[1:], [prior, prior])
 
 
+@pytest.mark.parametrize('handle_missing', ['value', 'return_nan'])
+def test_cat_boost_none_uses_the_fitted_missing_category(handle_missing):
+    """None in an object column is the missing category that was learned from NaN."""
+    encoder = encoders.CatBoostEncoder(cols=['col'], handle_missing=handle_missing)
+    encoder.fit(pd.DataFrame({'col': [1, 1, None, None]}), [1.0, 3.0, 5.0, 7.0])
+
+    result = encoder.transform(pd.DataFrame({'col': ['new', 1, None]}))
+
+    # level means smoothed with a=1 towards the prior 4: (4 + 4) / 3 and (12 + 4) / 3
+    missing = 16 / 3 if handle_missing == 'value' else np.nan
+    np.testing.assert_allclose(result['col'].to_numpy(dtype=float), [4.0, 8 / 3, missing])
+
+
 @pytest.mark.parametrize(
     ('handle_unknown', 'expected'), [('value', 3.0), ('return_nan', np.nan), ('error', None)]
 )
@@ -178,7 +191,7 @@ def test_cat_boost_unknown_after_fitting_integers(handle_unknown, expected, know
     encoder.fit(X_train, [0.0, 2.0, 4.0, 6.0])
 
     if handle_unknown == 'error':
-        with pytest.raises(ValueError, match='Columns to be encoded cannot contain new values'):
+        with pytest.raises(ValueError, match='Unexpected categories found in column'):
             encoder.transform(X_test)
     else:
         np.testing.assert_allclose(encoder.transform(X_test)['col'], [5 / 3, expected, 3.0])

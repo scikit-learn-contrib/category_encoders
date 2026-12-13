@@ -152,6 +152,8 @@ class WOEEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         self.regularization = regularization
 
     def _fit(self, X, y, **kwargs):
+        util.validate_numeric_param(self.sigma, 'sigma')
+        util.validate_numeric_param(self.regularization, 'regularization')
         # The label must be binary with values {0,1}
         y = pd.Series(y)
         util.validate_binary_target(y)
@@ -199,8 +201,13 @@ class WOEEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         )
 
         if self.handle_unknown == 'error':
-            if X[self.cols].isin([util.UNKNOWN_SENTINEL]).any().any():
-                raise ValueError('Unexpected categories found in dataframe')
+            util.raise_if_unknown_categories(
+                X,
+                self.cols,
+                known_categories={
+                    m['col']: m['mapping'].to_numpy() for m in self.ordinal_encoder.mapping
+                },
+            )
 
         # Loop over columns and replace nominal values with WOE
         X = self._score(X, y)

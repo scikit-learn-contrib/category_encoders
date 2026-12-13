@@ -162,9 +162,11 @@ class CatBoostEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
         self.a = a
 
     def _fit(self, X, y, **kwargs):
+        if self.sigma is not None:
+            util.validate_numeric_param(self.sigma, 'sigma')
         X = X.copy(deep=True)
         self._mean = y.mean()
-        self.mapping = {col: self._fit_column_map(X[col], y) for col in self.cols}
+        self.mapping = {col: util.fit_category_target_map(X[col], y) for col in self.cols}
 
     def _transform(self, X, y=None):
         random_state_ = check_random_state(self.random_state)
@@ -179,11 +181,13 @@ class CatBoostEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
 
             unique_train = colmap.index
             is_nan = X[col].isna()
+            # None and pd.NA must find the NaN key of the fitted statistics
+            X[col] = util.normalize_missing(X[col])
             # Compare as objects to preserve exact labels across input dtypes.
-            is_unknown_value = ~X[col].astype(object).isin(unique_train.astype(object)) & ~is_nan
+            is_unknown_value = util.get_unknown_categories_mask(X[col], unique_train)
 
             if self.handle_unknown == 'error' and is_unknown_value.any():
-                raise ValueError('Columns to be encoded cannot contain new values')
+                raise ValueError(util.UNKNOWN_CATEGORY_MESSAGE.format(column=col))
 
             if (
                 y is None
@@ -233,17 +237,3 @@ class CatBoostEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
         tags = super().__sklearn_tags__()
         tags.predict_depends_on_y = True
         return tags
-
-    def _fit_column_map(self, series, y):
-        category = pd.Categorical(series)
-
-        categories = category.categories
-        codes = category.codes.copy()
-
-        codes[codes == -1] = len(categories)
-        categories = list(categories) + [np.nan]
-
-        return_map = pd.Series(dict(enumerate(categories)), dtype=object)
-
-        result = y.groupby(codes).agg(['sum', 'count'])
-        return result.rename(return_map)

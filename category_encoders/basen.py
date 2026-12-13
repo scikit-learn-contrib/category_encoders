@@ -183,7 +183,7 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                 values = values[values > 0]
 
             if self.handle_unknown == 'indicator':
-                values = np.append(values, util.UNKNOWN_SENTINEL)
+                values = util.append_unknown_sentinel(values)
 
             digits = self.calc_required_digits(values)
             X_unique = pd.DataFrame(
@@ -204,8 +204,13 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         X_out = self.ordinal_encoder.transform(X)
 
         if self.handle_unknown == 'error':
-            if X_out[self.cols].isin([util.UNKNOWN_SENTINEL]).any().any():
-                raise ValueError('Columns to be encoded cannot contain new values')
+            util.raise_if_unknown_categories(
+                X_out,
+                self.cols,
+                known_categories={
+                    m['col']: m['mapping'].to_numpy() for m in self.ordinal_encoder.mapping
+                },
+            )
 
         X_out = self.basen_encode(X_out, cols=self.cols)
         return X_out
@@ -223,13 +228,7 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         p: array, the same size of X_in
 
         """
-        # fail fast
-        if self._dim is None:
-            raise ValueError('Must train encoder before it can be used to inverse_transform data')
-
-        # unite the type into pandas dataframe. This makes the input size detection code easier
-        # and make a deep copy
-        X = util.convert_input(X_in, columns=self.feature_names_out_, deep=True)
+        X, _ = self._inverse_transform_prologue(X_in)
 
         if self.drop_invariant and self.invariant_cols:
             raise ValueError(
@@ -243,7 +242,7 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             raise ValueError(f'Unexpected input dimension {X.shape[1]}, expected {self._dim}')
 
         if not list(self.cols):
-            return X if self.return_df else X.to_numpy()
+            return self._inverse_transform_output(X)
 
         for switch in self.ordinal_encoder.mapping:
             column_mapping = switch.get('mapping')
@@ -259,7 +258,7 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                             stacklevel=4,
                         )
 
-        return X if self.return_df else X.to_numpy()
+        return self._inverse_transform_output(X)
 
     def calc_required_digits(self, values: list) -> int:
         """Figure out how many digits we need to represent the classes present.
@@ -338,16 +337,39 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             col_list = col_mapping.columns.tolist()
             insert_at = out_cols.index(col_list[0])
 
-            if base == 1:
-                value_array = np.array([int(col0.split('_')[-1]) for col0 in col_list])
-            else:
-                len0 = len(col_list)
-                value_array = np.array([base ** (len0 - 1 - i) for i in range(len0)])
-            X.insert(insert_at, col, np.dot(X[col_list].values, value_array.T))
+            decoded = self._decode_digits(X[col_list], col_mapping, base)
+            X.insert(insert_at, col, decoded)
             X = X.drop(col_list, axis=1)
             out_cols = X.columns.tolist()
 
         return X
+
+    def _decode_digits(self, X_digits: pd.DataFrame, col_mapping: pd.DataFrame, base: int):
+        """Decode one column's digit matrix back to its ordinal values.
+
+        Subclasses whose code words are not positional values (Gray) override
+        this to inject their own code-word-to-value decode.
+
+        Parameters
+        ----------
+        X_digits : DataFrame
+            The digit columns of one encoded column, in order.
+        col_mapping : DataFrame
+            The fitted mapping for the column, indexed by ordinal value.
+        base : int
+            The base of the transform.
+
+        Returns
+        -------
+        numerical: array-like of ordinal values, one per row of ``X_digits``
+
+        """
+        if base == 1:
+            value_array = np.array([int(col0.split('_')[-1]) for col0 in X_digits.columns])
+        else:
+            len0 = len(X_digits.columns)
+            value_array = np.array([base ** (len0 - 1 - i) for i in range(len0)])
+        return np.dot(X_digits.values, value_array.T)
 
     def col_transform(self, col, digits):
         """The lambda body to transform the column values."""

@@ -163,8 +163,7 @@ class QuantileEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
         self.m = m
 
     def _fit(self, X: pd.DataFrame, y: pd.Series, **kwargs) -> None:
-        if not isinstance(self.m, util.NUMERIC_SCALARS) or not 0 <= self.m < float('inf'):
-            raise ValueError('m must be a finite non-negative number')
+        util.validate_numeric_param(self.m, 'm')
 
         y = y.astype(float)
 
@@ -225,8 +224,13 @@ class QuantileEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
         X = self.ordinal_encoder.transform(X)
 
         if self.handle_unknown == 'error':
-            if X[self.cols].isin([util.UNKNOWN_SENTINEL]).any().any():
-                raise ValueError('Unexpected categories found in dataframe')
+            util.raise_if_unknown_categories(
+                X,
+                self.cols,
+                known_categories={
+                    m['col']: m['mapping'].to_numpy() for m in self.ordinal_encoder.mapping
+                },
+            )
 
         X = self.quantile_encode(X)
         return X
@@ -393,6 +397,7 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
 
         """
         X, y = util.convert_inputs(X, y)
+        util.validate_numeric_param(self.m, 'm')
         self.feature_names_in_ = X.columns.tolist()
         self.n_features_in_ = len(self.feature_names_in_)
 
@@ -471,12 +476,13 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
         if columns is not None:
             X = self.encoder_list[0]._restore_fitted_dtypes(X)
 
-        blocks = [X.drop(columns=self.cols)]
+        blocks = []
         for encoder, names in zip(self.encoder_list, self._quantile_names, strict=True):
             # Select the fitted columns before renaming, not by comparing labels with X.
             encoded = encoder.transform(X)
             blocks.append(encoded[list(names)].rename(columns=names))
-        transformed_df = pd.concat(blocks, axis=1)
+        # Let the encoders validate missing inputs before dropping source columns.
+        transformed_df = pd.concat([X.drop(columns=self.cols), *blocks], axis=1)
         feature_order = [c for c in self.get_feature_names_out() if c in transformed_df]
         transformed_df = transformed_df[feature_order]
 
