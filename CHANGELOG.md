@@ -1,6 +1,9 @@
 Unreleased
 ==========
 
+* Fix: ``SummaryEncoder`` preserves both quantile features and passthrough
+  columns when their names overlap, appending ``#`` to generated names as needed.
+
 * Fix: ``BackwardDifferenceEncoder``, ``HelmertEncoder``, ``PolynomialEncoder``
   and ``SumEncoder`` no longer emit a missing-value sentinel column when fitted on
   clean data with ``handle_missing='error'`` or ``handle_missing='return_nan'``
