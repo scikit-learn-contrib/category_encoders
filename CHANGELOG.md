@@ -1,3 +1,11 @@
+Unreleased
+==========
+
+* Fix: ``BackwardDifferenceEncoder``, ``HelmertEncoder``, ``PolynomialEncoder``
+  and ``SumEncoder`` no longer emit a missing-value sentinel column when fitted on
+  clean data with ``handle_missing='error'`` or ``handle_missing='return_nan'``
+  (#593).
+
 v.2.13.0
 ========
 
