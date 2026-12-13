@@ -15,6 +15,10 @@ v.2.13.0
   negative, non-finite and non-numeric ``min_samples_leaf`` values instead
   of silently producing distorted or all-NaN encodings (#597).
 
+* Fix: ``CatBoostEncoder`` rejects non-finite, non-positive and non-numeric
+  ``a`` values during fitting instead of producing NaN or out-of-range
+  encodings (#599).
+
 * Fix: ``HashingEncoder`` rejects non-integer and non-positive
   ``n_components`` values during fitting instead of failing later in
   ``transform`` with unhelpful errors (#600).
