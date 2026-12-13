@@ -9,9 +9,6 @@ Unreleased
   clean data with ``handle_missing='error'`` or ``handle_missing='return_nan'``
   (#593).
 
-v.2.13.0
-========
-
 * Fix: ``inverse_transform`` now names the actual and expected width when the
   encoded input has the wrong number of columns. ``OneHotEncoder``,
   ``OrdinalEncoder``, ``BaseNEncoder`` and ``RankHotEncoder`` raise
@@ -19,6 +16,23 @@ v.2.13.0
   prologue, for DataFrame, ndarray and list input alike, instead of failing later
   with a column-count or lookup error. Encoders that drop invariant columns keep
   their dedicated message.
+
+v.2.13.0
+========
+
+* Fix: ``TargetEncoder`` rejects non-positive ``smoothing`` values during
+  fitting (``smoothing=0`` degenerates the sigmoid blend weight to a hard
+  threshold), and ``TargetEncoder`` and ``CountTargetEncoder`` reject
+  negative, non-finite and non-numeric ``min_samples_leaf`` values instead
+  of silently producing distorted or all-NaN encodings (#597).
+
+* Fix: ``CatBoostEncoder`` rejects non-finite, non-positive and non-numeric
+  ``a`` values during fitting instead of producing NaN or out-of-range
+  encodings (#599).
+
+* Fix: ``HashingEncoder`` rejects non-integer and non-positive
+  ``n_components`` values during fitting instead of failing later in
+  ``transform`` with unhelpful errors (#600).
 
 * Change: the unknown-category error raised at transform time is unified
   across encoders and now names the offending column:
