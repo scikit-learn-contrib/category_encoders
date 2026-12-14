@@ -983,6 +983,7 @@ class BaseEncoder(BaseEstimator):
 
         # for finding invariant columns transform without y (as is done on the test set)
         self.feature_names_out_ = None  # Issue#437
+        self.invariant_cols = []
         # bypass set_output wrapping here; feature_names_out_ is not ready yet
         prev_output_config = getattr(self, '_sklearn_output_config', None)
         self._sklearn_output_config = {'transform': 'default'}

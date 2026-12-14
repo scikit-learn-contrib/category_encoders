@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``BaseEncoder.fit`` resets ``self.invariant_cols`` before computing
+  invariant columns on refit, so stale columns from a previous fit are no longer
+  dropped or retained when ``drop_invariant`` changes.
+
 * Fix: ``SummaryEncoder`` preserves both quantile features and passthrough
   columns when their names overlap, appending ``#`` to generated names as needed.
 
