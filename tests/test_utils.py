@@ -212,6 +212,44 @@ class TestBaseEncoder(TestCase):
         out = self.encoder.fit_transform(df.rename(columns={'C1': 'X1', 'C2': 'X2'}))
         self.assertTrue(list(out.columns) == ['X1', 'X2'])
 
+    def test_refit_recomputes_invariant_columns(self):
+        """Refitting detects which columns are invariant in the new training data."""
+        first = pd.DataFrame({'color': ['red', 'red'], 'size': ['small', 'large']})
+        second = pd.DataFrame({'color': ['red', 'blue'], 'size': ['small', 'small']})
+        encoder = encoders.OrdinalEncoder(drop_invariant=True).fit(first)
+        self.assertEqual(encoder.get_feature_names_out().tolist(), ['size'])
+
+        result = encoder.fit_transform(second)
+
+        self.assertEqual(encoder.get_feature_names_out().tolist(), ['color'])
+        self.assertEqual(result.columns.tolist(), ['color'])
+        self.assertEqual(result['color'].tolist(), [1, 2])
+
+    def test_refit_when_invariant_dummy_disappears(self):
+        """Refitting a one-hot encoder supports a new set of categories."""
+        first = pd.DataFrame({'color': ['red', 'red']})
+        second = pd.DataFrame({'color': ['blue', 'green']})
+        encoder = encoders.OneHotEncoder(drop_invariant=True, use_cat_names=True).fit(first)
+        self.assertEqual(encoder.transform(first).columns.tolist(), [])
+
+        result = encoder.fit_transform(second)
+
+        self.assertEqual(result.columns.tolist(), ['color_blue', 'color_green'])
+        np.testing.assert_array_equal(result.to_numpy(), [[1, 0], [0, 1]])
+
+    def test_refit_after_disabling_drop_invariant(self):
+        """Refitting after setting drop_invariant=False clears stale invariant_cols."""
+        first = pd.DataFrame({'color': ['red', 'red'], 'size': ['small', 'large']})
+        encoder = encoders.OrdinalEncoder(drop_invariant=True).fit(first)
+        self.assertEqual(encoder.invariant_cols, ['color'])
+
+        encoder.set_params(drop_invariant=False)
+        result = encoder.fit_transform(first)
+
+        self.assertEqual(encoder.invariant_cols, [])
+        self.assertEqual(encoder.get_feature_names_out().tolist(), ['color', 'size'])
+        self.assertEqual(result.columns.tolist(), ['color', 'size'])
+
     @pytest.mark.skipif(Version(skl_version) < Version('1.2'), reason='requires sklearn > 1.2')
     def test_global_transform_output_pandas(self):
         """Encoders must fit under a global transform_output='pandas' config (Issue#488)."""

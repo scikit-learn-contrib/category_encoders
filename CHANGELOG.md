@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``BaseEncoder.fit`` resets ``self.invariant_cols`` before computing
+  invariant columns on refit, so stale columns from a previous fit are no longer
+  dropped or retained when ``drop_invariant`` changes.
+
 * Fix: ``GrayEncoder`` now encodes ``handle_unknown='indicator'`` and
   ``handle_missing='indicator'`` sentinel slots as Gray codewords instead of
   leaving raw binary rows in the mapping, preventing codeword collisions with
@@ -21,6 +25,10 @@ Unreleased
   prologue, for DataFrame, ndarray and list input alike, instead of failing later
   with a column-count or lookup error. Encoders that drop invariant columns keep
   their dedicated message.
+
+* Fix: ``HashingEncoder.hashing_trick`` uses an explicitly supplied
+  ``hashing_method`` in both serial and parallel execution, without changing
+  the encoder's configured method.
 
 v.2.13.0
 ========
