@@ -17,6 +17,10 @@ Unreleased
   with a column-count or lookup error. Encoders that drop invariant columns keep
   their dedicated message.
 
+* Fix: ``HashingEncoder.hashing_trick`` uses an explicitly supplied
+  ``hashing_method`` in both serial and parallel execution, without changing
+  the encoder's configured method.
+
 v.2.13.0
 ========
 
