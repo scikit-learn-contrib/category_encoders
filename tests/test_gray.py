@@ -1,9 +1,11 @@
 """Unit tests for the GrayEncoder."""
+
 from unittest import TestCase
 
 import category_encoders as encoders
 import numpy as np
 import pandas as pd
+import pytest
 
 
 class TestGrayEncoder(TestCase):
@@ -167,3 +169,60 @@ class TestGrayHardening(TestCase):
         restored = enc.inverse_transform(encoded)
         pd.testing.assert_frame_equal(restored, df)
 
+
+@pytest.mark.parametrize(
+    ('handle_unknown', 'handle_missing', 'categories', 'indicators', 'expected_codes'),
+    [
+        ('indicator', 'value', ['x', 'y'], ['unseen'], [[1, 0]]),
+        ('value', 'indicator', ['x', 'y'], [np.nan], [[1, 0]]),
+        ('indicator', 'indicator', list('abcde'), [np.nan, 'unseen'], [[1, 0, 1], [1, 0, 0]]),
+    ],
+)
+def test_indicator_codewords_and_inverse(
+    handle_unknown, handle_missing, categories, indicators, expected_codes
+):
+    """Encode indicator slots as Gray codewords and decode each one to NaN."""
+    train = pd.DataFrame({'cat': categories})
+    query = pd.DataFrame({'cat': categories + indicators})
+    encoder = encoders.GrayEncoder(handle_unknown=handle_unknown, handle_missing=handle_missing)
+    encoder.fit(train)
+
+    encoded = encoder.transform(query)
+    np.testing.assert_array_equal(encoded.iloc[len(categories) :], expected_codes)
+    expected_inverse = pd.DataFrame({'cat': categories + [np.nan] * len(indicators)})
+    pd.testing.assert_frame_equal(encoder.inverse_transform(encoded), expected_inverse)
+
+
+@pytest.mark.parametrize('handle_unknown', ['value', 'indicator'])
+def test_missing_indicator_consistent_with_and_without_nan_at_fit(handle_unknown):
+    """Reserve the same Gray codeword for missing values seen at fit or transform."""
+    train = pd.DataFrame({'cat': ['x', 'y']})
+    with_missing = pd.DataFrame({'cat': ['x', 'y', np.nan]})
+    fit_without_missing = encoders.GrayEncoder(
+        handle_unknown=handle_unknown, handle_missing='indicator'
+    ).fit(train)
+    fit_with_missing = encoders.GrayEncoder(
+        handle_unknown=handle_unknown, handle_missing='indicator'
+    ).fit(with_missing)
+
+    pd.testing.assert_frame_equal(
+        fit_without_missing.transform(with_missing), fit_with_missing.transform(with_missing)
+    )
+
+
+@pytest.mark.parametrize('cardinality', range(1, 17))
+def test_indicator_codewords_are_unique(cardinality):
+    """Both indicators extend the Gray sequence and round-trip as missing values."""
+    categories = [f'category_{i:02d}' for i in range(cardinality)]
+    train = pd.DataFrame({'cat': categories})
+    query = pd.DataFrame({'cat': [*categories, np.nan, 'unseen']})
+    encoder = encoders.GrayEncoder(handle_unknown='indicator', handle_missing='indicator')
+    encoder.fit(train)
+
+    encoded = encoder.transform(query)
+    codewords = encoded.to_numpy()
+    assert not encoded.duplicated().any()
+    assert codewords.any(axis=1).all()
+    np.testing.assert_array_equal(np.count_nonzero(codewords[1:] != codewords[:-1], axis=1), 1)
+    expected_inverse = pd.DataFrame({'cat': [*categories, np.nan, np.nan]})
+    pd.testing.assert_frame_equal(encoder.inverse_transform(encoded), expected_inverse)
