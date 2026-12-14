@@ -17,6 +17,10 @@ Unreleased
   with a column-count or lookup error. Encoders that drop invariant columns keep
   their dedicated message.
 
+* Fix: ``GLMMEncoder`` no longer raises ``ValueError`` when the target is constant
+  (for example in a cross-validation fold); like a singular fit, it encodes every
+  category as 0 (#PR).
+
 v.2.13.0
 ========
 
