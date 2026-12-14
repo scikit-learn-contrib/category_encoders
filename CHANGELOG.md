@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``BaseEncoder.fit`` resets ``self.invariant_cols`` before computing
+  invariant columns on refit, so stale columns from a previous fit are no longer
+  dropped or retained when ``drop_invariant`` changes.
+
 * Fix: ``SummaryEncoder`` preserves both quantile features and passthrough
   columns when their names overlap, appending ``#`` to generated names as needed.
 
@@ -20,6 +24,11 @@ Unreleased
 * Fix: ``GLMMEncoder`` no longer raises ``ValueError`` when the target is constant
   (for example in a cross-validation fold); like a singular fit, it encodes every
   category as 0 (#619).
+
+* Fix: ``HashingEncoder.hashing_trick`` uses an explicitly supplied
+  ``hashing_method`` in both serial and parallel execution, without changing
+  the encoder's configured method.
+>>>>>>> upstream/master
 
 v.2.13.0
 ========

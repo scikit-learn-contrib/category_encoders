@@ -205,12 +205,6 @@ def test_handle_missing_error_rejects_nan(encoder_name):
 @pytest.mark.parametrize('encoder_name', ALL_ENCODERS)
 def test_degenerate_target_constant(encoder_name, request):
     """A constant target transforms to finite output (or the contract error)."""
-    if encoder_name == GLMM:
-        request.applymarker(
-            pytest.mark.xfail(
-                reason='statsmodels binomial model needs two endog values', strict=True
-            )
-        )
     if encoder_name == 'WOEEncoder':
         with pytest.raises(ValueError, match='binary'):
             encoder_class(encoder_name)().fit(
@@ -231,12 +225,6 @@ def test_degenerate_target_constant(encoder_name, request):
 @pytest.mark.parametrize('encoder_name', ALL_ENCODERS)
 def test_degenerate_target_single_class(encoder_name, request):
     """A single-class target transforms to finite output (or the contract error)."""
-    if encoder_name == GLMM:
-        request.applymarker(
-            pytest.mark.xfail(
-                reason='statsmodels binomial model needs two endog values', strict=True
-            )
-        )
     if encoder_name == 'WOEEncoder':
         with pytest.raises(ValueError, match='binary'):
             encoder_class(encoder_name)().fit(*_fit_args(encoder_name, build_dataset(), [0] * 6))
