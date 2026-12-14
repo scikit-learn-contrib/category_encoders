@@ -25,7 +25,7 @@ class CountTargetEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
     - binary target: a single output column per encoded feature, matching the
       WOEEncoder column convention
     - multiclass target: one output column per class per encoded feature,
-      named ``<column>_<class>``
+      named ``<column>_<class>`` with ``#`` appended as needed to avoid collisions
 
     For a category c and class k let n_k(c) be the number of training rows in
     category c with class k, n(c) their sum, and prior_k the global class
@@ -179,6 +179,8 @@ class CountTargetEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
         is_binary = len(self._classes) == 2
         prior = self._prior.to_numpy(dtype=float)
 
+        used_names = set(X_ordinal.columns)
+
         for switch in self.ordinal_encoder.category_mapping:
             col = switch.get('col')
             values = switch.get('mapping')
@@ -209,7 +211,13 @@ class CountTargetEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
                     dtype=float,
                 )
             else:
-                class_cols = [f'{col}_{label}' for label in self._class_labels]
+                # Transform replaces one source at a time. Reserve both the remaining
+                # inputs and the class columns inserted in earlier steps.
+                used_names.discard(col)
+                class_cols = [
+                    util.get_unique_column_name(f'{col}_{label}', used_names)
+                    for label in self._class_labels
+                ]
                 table = pd.DataFrame(
                     log_smoothed - log_prior[None, :], index=counts.index, columns=class_cols
                 )
