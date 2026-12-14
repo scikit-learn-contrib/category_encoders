@@ -21,9 +21,14 @@ Unreleased
   with a column-count or lookup error. Encoders that drop invariant columns keep
   their dedicated message.
 
+* Fix: ``GLMMEncoder`` no longer raises ``ValueError`` when the target is constant
+  (for example in a cross-validation fold); like a singular fit, it encodes every
+  category as 0 (#619).
+
 * Fix: ``HashingEncoder.hashing_trick`` uses an explicitly supplied
   ``hashing_method`` in both serial and parallel execution, without changing
   the encoder's configured method.
+>>>>>>> upstream/master
 
 v.2.13.0
 ========

@@ -258,6 +258,10 @@ class GLMMEncoder( util.SupervisedTransformerMixin ,util.BaseEncoder):
                 data = self._rename_and_merge(X, y, col)
 
                 try:
+                    if y.nunique() < 2:
+                        # A constant target has no between-category signal and neither
+                        # statsmodels model can be fitted to it.
+                        raise np.linalg.LinAlgError('constant target')
                     with warnings.catch_warnings():
                         warnings.filterwarnings('ignore')
                         if binomial_target:
@@ -282,7 +286,7 @@ class GLMMEncoder( util.SupervisedTransformerMixin ,util.BaseEncoder):
                                 tmp[key] = value.iloc[0]
                             estimate = pd.Series(tmp)
                 except np.linalg.LinAlgError:
-                    # Singular matrix -> just return all zeros
+                    # Singular matrix or constant target -> just return all zeros
                     estimate = pd.Series(np.zeros(len(values)), index=values)
 
                 # Ignore unique columns. This helps to prevent overfitting on id-like columns
