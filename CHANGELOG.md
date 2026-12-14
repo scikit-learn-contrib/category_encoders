@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: ``GrayEncoder`` now encodes ``handle_unknown='indicator'`` and
+  ``handle_missing='indicator'`` sentinel slots as Gray codewords instead of
+  leaving raw binary rows in the mapping, preventing codeword collisions with
+  observed categories and preserving ``NaN`` decoding in ``inverse_transform``.
+
 * Fix: ``SummaryEncoder`` preserves both quantile features and passthrough
   columns when their names overlap, appending ``#`` to generated names as needed.
 
