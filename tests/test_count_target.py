@@ -157,6 +157,47 @@ class TestCountTargetEncoder(TestCase):
 
         self.assertListEqual(list(result.columns), ['c1_blue', 'c1_green', 'c1_red'])
 
+    def test_multiclass_passthrough_collision(self):
+        """A pre-existing class column and its suffixed name must both survive."""
+        train = pd.DataFrame({'city': ['a', 'b', 'a'], 'city_0': [2, 4, 6], 'city_0#': [3, 5, 7]})
+        target = [0, 1, 2]
+        enc = encoders.CountTargetEncoder(cols=['city'])
+        result = enc.fit_transform(train, target)
+
+        expected = encoders.CountTargetEncoder().fit_transform(train[['city']], target)
+        expected = expected.rename(columns={'city_0': 'city_0##'})
+        expected = pd.concat([expected, train[['city_0', 'city_0#']]], axis=1)
+        pd.testing.assert_frame_equal(result, expected)
+        self.assertListEqual(list(enc.get_feature_names_out()), list(expected.columns))
+        pd.testing.assert_frame_equal(enc.transform(train.iloc[:1]), expected.iloc[:1])
+
+    def test_multiclass_collision_with_another_input(self):
+        """A class column must not replace an input that is still to be encoded."""
+        train = pd.DataFrame({'city': ['a', 'b', 'a'], 'city_0': ['a', 'b', 'b']})
+        enc = encoders.CountTargetEncoder(cols=['city', 'city_0'], return_df=False)
+        result = enc.fit_transform(train, [0, 1, 2])
+
+        self.assertListEqual(
+            list(enc.get_feature_names_out()),
+            ['city_0#', 'city_1', 'city_2', 'city_0_0', 'city_0_1', 'city_0_2'],
+        )
+        self.assertEqual(result.shape, (3, 6))
+
+    def test_multiclass_collision_between_generated_columns(self):
+        """Two feature/class pairs can produce the same combined name."""
+        train = pd.DataFrame({'city': ['a', 'b', 'a'], 'city_new': ['a', 'b', 'b']})
+        target = ['new_york', 'york', 'london']
+        enc = encoders.CountTargetEncoder(cols=['city', 'city_new'])
+        result = enc.fit_transform(train, target)
+
+        self.assertTrue(result.columns.is_unique)
+        for col, label, name in [
+            ('city', 'new_york', 'city_new_york'),
+            ('city_new', 'york', 'city_new_york#'),
+        ]:
+            reference = encoders.CountTargetEncoder().fit_transform(train[[col]], target)
+            np.testing.assert_allclose(result[name], reference[f'{col}_{label}'])
+
     def test_multiclass_expected_values(self):
         """Each multiclass column holds the log-evidence against the prior."""
         train = pd.DataFrame({'c1': ['a', 'a', 'b', 'b', 'c', 'c', 'c']})
