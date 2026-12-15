@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: when ``y`` has a different length from ``X``, ``fit`` now raises
+  ``ValueError: The length of X is ... but length of y is ...``. Before, that
+  check was never reached and pandas raised ``Lengths must match to compare``
+  or ``Length of values does not match length of index`` instead.
+
 * Fix: ``BaseNEncoder``, ``BinaryEncoder`` and ``GrayEncoder`` accept
   ``handle_unknown='indicator'`` together with ``handle_missing='return_nan'``.
   ``fit`` raised ``AttributeError: 'numpy.ndarray' object has no attribute

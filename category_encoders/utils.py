@@ -136,19 +136,14 @@ def convert_inputs(
     deep: bool
         Whether to deep-copy `X`.
     """
-    X_alt_index = y.index if isinstance(y, pd.Series) else index
-    X = convert_input(X, columns=columns, deep=deep, index=X_alt_index)
+    X_is_pandas = isinstance(X, (pd.DataFrame, pd.Series))
+    y_is_series = isinstance(y, pd.Series)
+    y_is_pandas = isinstance(y, (pd.Series, pd.DataFrame))
+    # Build X and y first and share the index only after the length check,
+    # so a y of the wrong length gets that check's message and not a pandas error.
+    X = convert_input(X, columns=columns, deep=deep, index=None if y_is_series else index)
     if y is not None:
-        y = convert_input_vector(y, index=X.index)
-        # N.B.: If either was already pandas, it keeps its index.
-
-        if any(X.index != y.index):
-            msg = (
-                '`X` and `y` both have indexes, but they do not match. If you are shuffling '
-                'your input data on purpose (e.g. via permutation_test_score) use '
-                'np arrays instead of data frames / series'
-            )
-            raise ValueError(msg)
+        y = convert_input_vector(y, index=None)
         if X.shape[0] != y.shape[0]:
             raise ValueError(
                 'The length of X is '
@@ -157,6 +152,19 @@ def convert_inputs(
                 + str(y.shape[0])
                 + '.'
             )
+        # N.B.: If either was already pandas, it keeps its index.
+        if not y_is_pandas:
+            y.index = X.index
+        elif y_is_series and not X_is_pandas:
+            X.index = y.index
+
+        if any(X.index != y.index):
+            msg = (
+                '`X` and `y` both have indexes, but they do not match. If you are shuffling '
+                'your input data on purpose (e.g. via permutation_test_score) use '
+                'np arrays instead of data frames / series'
+            )
+            raise ValueError(msg)
     return X, y
 
 
