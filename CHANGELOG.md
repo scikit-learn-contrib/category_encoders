@@ -33,6 +33,10 @@ Unreleased
 * Fix: ``HashingEncoder.hashing_trick`` uses an explicitly supplied
   ``hashing_method`` in both serial and parallel execution, without changing
   the encoder's configured method.
+
+* Fix: ``HashingEncoder`` no longer emits duplicate column labels when a
+  passthrough column is named like a hash bucket (e.g. ``col_0``); generated
+  names get a ``#`` suffix as needed and passthrough columns keep their labels.
 >>>>>>> upstream/master
 
 v.2.13.0
