@@ -1,6 +1,12 @@
 Unreleased
 ==========
 
+* Fix: ``BaseEncoder._fit_min_group_lumping`` no longer folds missing values
+  into the ``min_group_size`` leftovers group under default
+  ``combine_min_nan_groups=True`` when ``handle_missing`` is ``'return_nan'``,
+  ``'ignore'``, or ``'indicator'``, preserving missing-value policy across
+  encoders (use ``combine_min_nan_groups='force'`` to override).
+
 * Fix: ``BaseEncoder.fit`` resets ``self.invariant_cols`` before computing
   invariant columns on refit, so stale columns from a previous fit are no longer
   dropped or retained when ``drop_invariant`` changes.
