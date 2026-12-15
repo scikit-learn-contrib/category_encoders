@@ -870,9 +870,11 @@ class BaseEncoder(BaseEstimator):
             explicit name that matches a retained category raises `ValueError`.
         combine_min_nan_groups: bool or 'force', optional
             whether the missing-values group is folded into the leftovers group
-            created by `min_group_size`. True folds it in when it is itself below
-            the threshold (the default), 'force' always folds it in, and False
-            never does. 'force' requires `handle_missing` != 'return_nan'.
+            created by `min_group_size`. True (the default) folds it in below
+            the threshold unless `handle_missing` is 'return_nan', 'ignore', or
+            'indicator'. False keeps it separate. 'force' folds it in regardless
+            of size, overrides 'ignore' and 'indicator', and is incompatible
+            with 'return_nan'.
         composite_cols: list of tuples of str
             groups of columns to encode jointly, e.g. [('product', 'color')]. Each group
             becomes one synthetic column, named by joining the member names with '|',
@@ -1220,11 +1222,14 @@ class BaseEncoder(BaseEstimator):
         if self.min_group_size is None:
             return {}
 
-        # None resolves to the library default: fold the missing group in when it
-        # is itself below the threshold (matching CountEncoder's resolution).
+        # Match CountEncoder's default, while deferring to the missing-value
+        # policy when inclusion in the leftovers group is conditional.
         combine_nan = (
             self.combine_min_nan_groups if self.combine_min_nan_groups is not None else True
         )
+        if combine_nan is True and self.handle_missing in ('return_nan', 'ignore', 'indicator'):
+            combine_nan = False
+
         # int is an absolute group size, a float a fraction of the number of rows
         threshold = self.min_group_size
         if isinstance(threshold, float):
