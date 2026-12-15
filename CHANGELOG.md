@@ -1,6 +1,9 @@
 Unreleased
 ==========
 
+* Fix: ``CatBoostEncoder`` uses the preceding category sum directly during
+  training so a large current target cannot erase earlier observations.
+
 * Fix: ``BaseNEncoder``, ``BinaryEncoder`` and ``GrayEncoder`` accept
   ``handle_unknown='indicator'`` together with ``handle_missing='return_nan'``.
   ``fit`` raised ``AttributeError: 'numpy.ndarray' object has no attribute
