@@ -166,8 +166,22 @@ class CatBoostEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
         if self.sigma is not None:
             util.validate_numeric_param(self.sigma, 'sigma')
         X = X.copy(deep=True)
-        self._mean = y.mean()
+        if y.dtype.kind in 'iu' and len(y):
+            # Use Python integers only if a grouped sum could overflow int64.
+            # Converting first to float would round individual large targets.
+            largest = max(abs(int(y.min())), abs(int(y.max())))
+            if largest * len(y) > np.iinfo(np.int64).max:
+                y = y.astype(object)
+            # Series.mean can round before summing, even for object arrays.
+            self._mean = y.sum() / len(y)
+        else:
+            if y.dtype.kind == 'f' and y.dtype.itemsize < 8:
+                y = y.astype(float)
+            self._mean = y.mean()
         self.mapping = {col: util.fit_category_target_map(X[col], y) for col in self.cols}
+        if y.dtype == object:
+            for colmap in self.mapping.values():
+                colmap['sum'] = colmap['sum'].astype(float)
 
     def _transform(self, X, y=None):
         random_state_ = check_random_state(self.random_state)
