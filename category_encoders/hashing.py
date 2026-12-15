@@ -384,10 +384,13 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         if cols is None:
             cols = X.columns
 
-        new_cols = [f'col_{d}' for d in range(N)]
-
         X_cat = X.loc[:, cols]
         X_num = X.loc[:, [x for x in X.columns if x not in cols]]
+
+        # append '#' where a hashed column would share its label with a passthrough column
+        used_names = set()
+        reserved = set(X_num.columns)
+        new_cols = [util.get_unique_column_name(f'col_{d}', used_names, reserved) for d in range(N)]
 
         if self.max_process == 1:
             X_cat = self.hashing_trick_with_np_no_parallel(X_cat, N, hashing_method)
