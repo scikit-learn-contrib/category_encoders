@@ -7,6 +7,9 @@ Unreleased
   ``'ignore'``, or ``'indicator'``, preserving missing-value policy across
   encoders (use ``combine_min_nan_groups='force'`` to override).
 
+* Fix: ``CountTargetEncoder`` appends ``#`` to multiclass output names as
+  needed to avoid clashes with existing inputs and other generated columns.
+
 * Fix: ``BaseEncoder.fit`` resets ``self.invariant_cols`` before computing
   invariant columns on refit, so stale columns from a previous fit are no longer
   dropped or retained when ``drop_invariant`` changes.
@@ -39,7 +42,6 @@ Unreleased
 * Fix: ``HashingEncoder.hashing_trick`` uses an explicitly supplied
   ``hashing_method`` in both serial and parallel execution, without changing
   the encoder's configured method.
->>>>>>> upstream/master
 
 v.2.13.0
 ========
