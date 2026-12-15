@@ -8,6 +8,7 @@ import category_encoders as encoders
 import numpy as np
 import pandas as pd
 import pytest
+from numpy.testing import assert_array_equal
 from pandas.testing import assert_frame_equal, assert_index_equal
 import pytest
 
@@ -348,3 +349,19 @@ def test_hashing_trick_defaults_to_configured_method(max_process):
         bucket = int(hashlib.sha256(city.encode()).hexdigest(), 16) % 16
         expected.at[row, f'col_{bucket}'] = 1
     assert_frame_equal(actual, expected)
+
+
+@pytest.mark.parametrize('max_process', [1, 2])
+def test_hashed_columns_do_not_duplicate_passthrough_labels(max_process):
+    """A passthrough column named like a hash bucket keeps its values and a unique label."""
+    df = pd.DataFrame(
+        {'city': ['paris', 'tokyo', 'paris'], 'col_0': [10, 20, 30]}, index=[13, 27, 45]
+    )
+    encoder = encoders.HashingEncoder(cols=['city'], n_components=2, max_process=max_process)
+    result = encoder.fit_transform(df)
+
+    assert result.columns.is_unique
+    assert_array_equal(result['col_0'].to_numpy(), df['col_0'].to_numpy())
+    assert list(result.columns) == ['col_0#', 'col_1', 'col_0']
+    assert_array_equal(encoder.get_feature_names_out(), result.columns)
+    assert_frame_equal(encoder.transform(df), result)

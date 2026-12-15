@@ -1,6 +1,15 @@
 Unreleased
 ==========
 
+* Fix: ``BaseEncoder._fit_min_group_lumping`` no longer folds missing values
+  into the ``min_group_size`` leftovers group under default
+  ``combine_min_nan_groups=True`` when ``handle_missing`` is ``'return_nan'``,
+  ``'ignore'``, or ``'indicator'``, preserving missing-value policy across
+  encoders (use ``combine_min_nan_groups='force'`` to override).
+
+* Fix: ``CountTargetEncoder`` appends ``#`` to multiclass output names as
+  needed to avoid clashes with existing inputs and other generated columns.
+
 * Fix: ``CatBoostEncoder`` avoids overflow when fitting category sums for large
   integer targets or computing target statistics in low-precision floating point.
 
@@ -36,7 +45,10 @@ Unreleased
 * Fix: ``HashingEncoder.hashing_trick`` uses an explicitly supplied
   ``hashing_method`` in both serial and parallel execution, without changing
   the encoder's configured method.
->>>>>>> upstream/master
+
+* Fix: ``HashingEncoder`` no longer emits duplicate column labels when a
+  passthrough column is named like a hash bucket (e.g. ``col_0``); generated
+  names get a ``#`` suffix as needed and passthrough columns keep their labels.
 
 v.2.13.0
 ========
