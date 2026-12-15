@@ -10,6 +10,9 @@ Unreleased
 * Fix: ``CountTargetEncoder`` appends ``#`` to multiclass output names as
   needed to avoid clashes with existing inputs and other generated columns.
 
+* Fix: ``CatBoostEncoder`` avoids overflow when fitting category sums for large
+  integer targets or computing target statistics in low-precision floating point.
+
 * Fix: ``BaseEncoder.fit`` resets ``self.invariant_cols`` before computing
   invariant columns on refit, so stale columns from a previous fit are no longer
   dropped or retained when ``drop_invariant`` changes.
