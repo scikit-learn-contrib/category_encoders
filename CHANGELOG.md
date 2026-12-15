@@ -1,6 +1,12 @@
 Unreleased
 ==========
 
+* Fix: ``BaseEncoder._fit_min_group_lumping`` no longer folds missing values
+  into the ``min_group_size`` leftovers group under default
+  ``combine_min_nan_groups=True`` when ``handle_missing`` is ``'return_nan'``,
+  ``'ignore'``, or ``'indicator'``, preserving missing-value policy across
+  encoders (use ``combine_min_nan_groups='force'`` to override).
+
 * Fix: ``CountTargetEncoder`` appends ``#`` to multiclass output names as
   needed to avoid clashes with existing inputs and other generated columns.
 
