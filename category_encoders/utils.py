@@ -1107,6 +1107,24 @@ class BaseEncoder(BaseEstimator):
             )
         return self.feature_names_in_
 
+    def _restore_fitted_order(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Put a frame that holds exactly the fitted columns back in the fitted order.
+
+        Without this the output follows the input order, so it no longer matches
+        get_feature_names_out, and with return_df=False the columns of the numpy
+        result silently swap places.
+        """
+        fitted = getattr(self, 'feature_names_in_', None)
+        if (
+            fitted is not None
+            and df.columns.is_unique
+            and len(df.columns) == len(fitted)
+            and list(df.columns) != list(fitted)
+            and set(df.columns) == set(fitted)
+        ):
+            return df[fitted]
+        return df
+
     def _restore_fitted_dtypes(self, df: pd.DataFrame) -> pd.DataFrame:
         """Restore the fitted dtypes on a positionally re-attached frame (GH #406).
 
@@ -1476,6 +1494,8 @@ class SupervisedTransformerMixin(sklearn.base.TransformerMixin):
         X, y = convert_inputs(X, y, columns=columns, deep=True)
         if columns is not None:
             X = self._restore_fitted_dtypes(X)
+        else:
+            X = self._restore_fitted_order(X)
         X = self._add_composite_columns(X)
         self._check_transform_inputs(X)
         if y is not None and self.lab_encoder_ is not None:
@@ -1534,6 +1554,8 @@ class UnsupervisedTransformerMixin(sklearn.base.TransformerMixin):
         X = convert_input(X, columns=columns, deep=True)
         if columns is not None:
             X = self._restore_fitted_dtypes(X)
+        else:
+            X = self._restore_fitted_order(X)
         self._check_transform_inputs(X)
 
         if not list(self.cols):

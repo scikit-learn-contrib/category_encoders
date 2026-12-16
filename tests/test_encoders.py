@@ -738,6 +738,29 @@ class TestEncoders(TestCase):
                 enc.fit(x, y_good)
                 self.assertRaises(ValueError, enc.transform, x, y_bad)
 
+    def test_transform_reordered_dataframe_matches_fitted_order(self):
+        """A DataFrame with the fitted columns in another order encodes like the original.
+
+        The output follows the fitted column order, so it matches
+        get_feature_names_out and a numpy result keeps its columns in place.
+        """
+        X = pd.DataFrame(
+            {
+                'a': ['x', 'y', 'z', 'x', 'y', 'z'],
+                'b': ['p', 'q', 'p', 'q', 'p', 'q'],
+                'num': [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            }
+        )
+        y_local = pd.Series([1, 0, 1, 0, 1, 0])
+        reordered = X[['b', 'num', 'a']]
+        for encoder_name in encoders.__all__:
+            with self.subTest(encoder_name=encoder_name):
+                enc = getattr(encoders, encoder_name)(cols=['a', 'b']).fit(X, y_local)
+                expected = enc.transform(X)
+                obtained = enc.transform(reordered)
+                pd.testing.assert_frame_equal(obtained, expected)
+                self.assertEqual(list(obtained.columns), list(enc.get_feature_names_out()))
+
     def test_transform_ndarray_matches_dataframe_after_dataframe_fit(self):
         """Fit on a DataFrame, then transform(ndarray) equals transform(DataFrame) (GH #406)."""
         df = pd.DataFrame(

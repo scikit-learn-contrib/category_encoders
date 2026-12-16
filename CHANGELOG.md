@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: ``transform`` on a DataFrame that holds the fitted columns in another
+  order now returns them in the fitted order. Before, the output followed the
+  input order, so it no longer matched ``get_feature_names_out``, and with
+  ``return_df=False`` the columns of the numpy result silently changed places.
+
 * Fix: ``SummaryEncoder.drop_cols`` lists each dropped column once. It used
   to repeat a column for every quantile and kept growing on each refit. A bad
   ``handle_missing`` or ``handle_unknown`` value is now reported for
