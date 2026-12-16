@@ -268,3 +268,16 @@ class TestMultiHotEncoder(TestCase):
         out = enc.fit(arr).transform(arr)
         self.assertEqual(out.shape, (3, 3))
         self.assertEqual(out.iloc[0].tolist(), [1, 1, 0])
+
+    def test_integer_items_read_as_float(self):
+        """An integer column upcast to float by a missing value keeps its items."""
+        train = pd.DataFrame({'code': [1, 2, 3, 1]})
+        test = pd.DataFrame({'code': [1, 2, np.nan]})
+        enc = encoders.MultiHotEncoder(cols=['code'], handle_missing='ignore').fit(train)
+        out = enc.transform(test)
+        self.assertEqual(out.to_numpy().tolist(), [[1, 0, 0], [0, 1, 0], [0, 0, 0]])
+
+        # and the other way round: fitted on the float column, applied to ints
+        enc = encoders.MultiHotEncoder(cols=['code'], handle_unknown='error').fit(test)
+        out = enc.transform(train.iloc[:2])
+        self.assertEqual(out.to_numpy().tolist(), [[1, 0, 0], [0, 1, 0]])
