@@ -1,6 +1,9 @@
 Unreleased
 ==========
 
+* Performance: ``QuantileEncoder`` and ``SummaryEncoder`` skip per-category
+  quantile calculations for fully unique columns, which use the prior.
+
 * Fix: when ``y`` has a different length from ``X``, ``fit`` now raises
   ``ValueError: The length of X is ... but length of y is ...``. Before, that
   check was never reached and pandas raised ``Lengths must match to compare``

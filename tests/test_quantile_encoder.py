@@ -1,5 +1,6 @@
 """Tests for quantile encoder."""
 import unittest
+from unittest.mock import patch
 
 import category_encoders as encoders
 import numpy as np
@@ -80,6 +81,17 @@ class TestQuantileEncoder(unittest.TestCase):
                 err_msg=f'quantile={quantile}: a unique column must encode to the prior',
             )
             self.assertTrue(all(result.var() < 0.001))
+
+    def test_unique_column_skips_group_quantiles(self):
+        """Only the prior is needed for an identifier column, even with a missing ID."""
+        X = pd.DataFrame({'id': ['b', 'a', None, 'c']})
+        encoder = encoders.QuantileEncoder(quantile=0.25, handle_missing='return_nan')
+
+        with patch('category_encoders.quantile_encoder.np.quantile', wraps=np.quantile) as quantile:
+            encoded = encoder.fit_transform(X, [1, 2, 3, 4])
+
+        quantile.assert_called_once()
+        np.testing.assert_allclose(encoded['id'], [1.75, 1.75, np.nan, 1.75])
 
     def test_column_with_repeated_categories_is_not_collapsed(self):
         """Test that the collapse changes outputs only for fully unique columns.

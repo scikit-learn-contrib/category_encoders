@@ -198,19 +198,16 @@ class QuantileEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
             col = switch.get('col')
             values = switch.get('mapping')
 
-            # Calculate sum, count and quantile of the target for each unique value
-            # in the feature col
-            stats = y.groupby(X[col]).agg([lambda x: np.quantile(x, self.quantile), 'sum', 'count'])
-            stats.columns = ['quantile', 'sum', 'count']
-
-            # Calculate the m-probability estimate of the quantile
-            estimate = (stats['count'] * stats['quantile'] + prior * self.m) / (
-                stats['count'] + self.m
-            )
-
-            # Ignore unique columns. This helps to prevent overfitting on id-like columns
-            if len(stats) == len(y):
-                estimate[:] = prior
+            grouped = y.groupby(X[col])
+            if grouped.ngroups == len(y):
+                # ID-like columns use the prior, so skip all singleton quantiles.
+                estimate = pd.Series(prior, index=grouped.size().index)
+            else:
+                stats = grouped.agg([lambda x: np.quantile(x, self.quantile), 'count'])
+                stats.columns = ['quantile', 'count']
+                estimate = (stats['count'] * stats['quantile'] + prior * self.m) / (
+                    stats['count'] + self.m
+                )
 
             estimate = util.finalize_encoding_mapping(
                 estimate, values, self.handle_unknown, self.handle_missing, prior
