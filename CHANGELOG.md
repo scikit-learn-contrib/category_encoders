@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: ``SummaryEncoder.drop_cols`` lists each dropped column once. It used
+  to repeat a column for every quantile and kept growing on each refit. A bad
+  ``handle_missing`` or ``handle_unknown`` value is now reported for
+  ``SummaryEncoder`` instead of ``QuantileEncoder``.
+
 * Fix: when ``y`` has a different length from ``X``, ``fit`` now raises
   ``ValueError: The length of X is ... but length of y is ...``. Before, that
   check was never reached and pandas raised ``Lengths must match to compare``
