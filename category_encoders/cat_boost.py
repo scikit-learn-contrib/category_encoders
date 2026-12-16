@@ -162,11 +162,26 @@ class CatBoostEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
         self.a = a
 
     def _fit(self, X, y, **kwargs):
+        util.validate_numeric_param(self.a, 'a', exclusive_minimum=True)
         if self.sigma is not None:
             util.validate_numeric_param(self.sigma, 'sigma')
         X = X.copy(deep=True)
-        self._mean = y.mean()
+        if y.dtype.kind in 'iu' and len(y):
+            # Use Python integers only if a grouped sum could overflow int64.
+            # Converting first to float would round individual large targets.
+            largest = max(abs(int(y.min())), abs(int(y.max())))
+            if largest * len(y) > np.iinfo(np.int64).max:
+                y = y.astype(object)
+            # Series.mean can round before summing, even for object arrays.
+            self._mean = y.sum() / len(y)
+        else:
+            if y.dtype.kind == 'f' and y.dtype.itemsize < 8:
+                y = y.astype(float)
+            self._mean = y.mean()
         self.mapping = {col: util.fit_category_target_map(X[col], y) for col in self.cols}
+        if y.dtype == object:
+            for colmap in self.mapping.values():
+                colmap['sum'] = colmap['sum'].astype(float)
 
     def _transform(self, X, y=None):
         random_state_ = check_random_state(self.random_state)
@@ -208,7 +223,9 @@ class CatBoostEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
                 # String conversion can merge distinct levels such as 1 and '1'.
                 codes, _ = pd.factorize(X[col])
                 temp = y.groupby(codes).agg(['cumsum', 'cumcount'])
-                X[col] = (temp['cumsum'] - y + self._mean * self.a) / (temp['cumcount'] + self.a)
+                # Subtracting a large current target can erase the previous sum by rounding.
+                previous_sum = temp['cumsum'].groupby(codes).shift(fill_value=0.0)
+                X[col] = (previous_sum + self._mean * self.a) / (temp['cumcount'] + self.a)
 
             if self.handle_unknown == 'value':
                 if X[col].dtype.name == 'category':

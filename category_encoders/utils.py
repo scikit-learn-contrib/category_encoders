@@ -136,19 +136,14 @@ def convert_inputs(
     deep: bool
         Whether to deep-copy `X`.
     """
-    X_alt_index = y.index if isinstance(y, pd.Series) else index
-    X = convert_input(X, columns=columns, deep=deep, index=X_alt_index)
+    X_is_pandas = isinstance(X, (pd.DataFrame, pd.Series))
+    y_is_series = isinstance(y, pd.Series)
+    y_is_pandas = isinstance(y, (pd.Series, pd.DataFrame))
+    # Build X and y first and share the index only after the length check,
+    # so a y of the wrong length gets that check's message and not a pandas error.
+    X = convert_input(X, columns=columns, deep=deep, index=None if y_is_series else index)
     if y is not None:
-        y = convert_input_vector(y, index=X.index)
-        # N.B.: If either was already pandas, it keeps its index.
-
-        if any(X.index != y.index):
-            msg = (
-                '`X` and `y` both have indexes, but they do not match. If you are shuffling '
-                'your input data on purpose (e.g. via permutation_test_score) use '
-                'np arrays instead of data frames / series'
-            )
-            raise ValueError(msg)
+        y = convert_input_vector(y, index=None)
         if X.shape[0] != y.shape[0]:
             raise ValueError(
                 'The length of X is '
@@ -157,6 +152,19 @@ def convert_inputs(
                 + str(y.shape[0])
                 + '.'
             )
+        # N.B.: If either was already pandas, it keeps its index.
+        if not y_is_pandas:
+            y.index = X.index
+        elif y_is_series and not X_is_pandas:
+            X.index = y.index
+
+        if any(X.index != y.index):
+            msg = (
+                '`X` and `y` both have indexes, but they do not match. If you are shuffling '
+                'your input data on purpose (e.g. via permutation_test_score) use '
+                'np arrays instead of data frames / series'
+            )
+            raise ValueError(msg)
     return X, y
 
 
@@ -870,9 +878,11 @@ class BaseEncoder(BaseEstimator):
             explicit name that matches a retained category raises `ValueError`.
         combine_min_nan_groups: bool or 'force', optional
             whether the missing-values group is folded into the leftovers group
-            created by `min_group_size`. True folds it in when it is itself below
-            the threshold (the default), 'force' always folds it in, and False
-            never does. 'force' requires `handle_missing` != 'return_nan'.
+            created by `min_group_size`. True (the default) folds it in below
+            the threshold unless `handle_missing` is 'return_nan', 'ignore', or
+            'indicator'. False keeps it separate. 'force' folds it in regardless
+            of size, overrides 'ignore' and 'indicator', and is incompatible
+            with 'return_nan'.
         composite_cols: list of tuples of str
             groups of columns to encode jointly, e.g. [('product', 'color')]. Each group
             becomes one synthetic column, named by joining the member names with '|',
@@ -983,6 +993,7 @@ class BaseEncoder(BaseEstimator):
 
         # for finding invariant columns transform without y (as is done on the test set)
         self.feature_names_out_ = None  # Issue#437
+        self.invariant_cols = []
         # bypass set_output wrapping here; feature_names_out_ is not ready yet
         prev_output_config = getattr(self, '_sklearn_output_config', None)
         self._sklearn_output_config = {'transform': 'default'}
@@ -1130,10 +1141,32 @@ class BaseEncoder(BaseEstimator):
         if self._dim is None:
             raise ValueError('Must train encoder before it can be used to inverse_transform data')
 
+        self._validate_inverse_transform_width(X_in)
+
         # unite the type into pandas dataframe. This makes the input size detection code easier
         # and make a deep copy
         X = convert_input(X_in, columns=self.feature_names_out_, deep=True)
         return X, X.columns.tolist()
+
+    def _validate_inverse_transform_width(self, X_in: X_type) -> None:
+        """Name the actual and expected width of encoded input before decoding it.
+
+        A frame of the wrong width otherwise fails deep inside the decoder or in
+        `convert_input` with a column-count or lookup error that does not say what
+        to fix. Encoders that drop invariant columns legitimately accept a narrower
+        frame, so they keep their own message for that case.
+        """
+        if getattr(self, 'drop_invariant', False):
+            return
+
+        expected_width = len(self.feature_names_out_)
+        shape = getattr(X_in, 'shape', None)
+        if shape is None and isinstance(X_in, (list, tuple)):
+            shape = np.asarray(X_in, dtype=object).shape
+        if shape is not None and len(shape) == 2 and shape[1] != expected_width:
+            raise ValueError(
+                f'Unexpected input dimension {shape[1]}, expected {expected_width}'
+            )
 
     def _inverse_transform_output(self, X: pd.DataFrame) -> np.ndarray | pd.DataFrame:
         """Shape a decoded frame per the return_df contract."""
@@ -1197,11 +1230,14 @@ class BaseEncoder(BaseEstimator):
         if self.min_group_size is None:
             return {}
 
-        # None resolves to the library default: fold the missing group in when it
-        # is itself below the threshold (matching CountEncoder's resolution).
+        # Match CountEncoder's default, while deferring to the missing-value
+        # policy when inclusion in the leftovers group is conditional.
         combine_nan = (
             self.combine_min_nan_groups if self.combine_min_nan_groups is not None else True
         )
+        if combine_nan is True and self.handle_missing in ('return_nan', 'ignore', 'indicator'):
+            combine_nan = False
+
         # int is an absolute group size, a float a fraction of the number of rows
         threshold = self.min_group_size
         if isinstance(threshold, float):

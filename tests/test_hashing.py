@@ -8,6 +8,7 @@ import category_encoders as encoders
 import numpy as np
 import pandas as pd
 import pytest
+from numpy.testing import assert_array_equal
 from pandas.testing import assert_frame_equal, assert_index_equal
 import pytest
 
@@ -310,3 +311,57 @@ def test_parallel_matches_serial_output():
     parallel = encoders.HashingEncoder(max_process=2).fit_transform(X)
     serial = encoders.HashingEncoder(max_process=1).fit_transform(X)
     assert_frame_equal(parallel, serial)
+
+
+@pytest.mark.parametrize('n_components', [0, -1, 2.5, '8', None])
+def test_hashing_invalid_n_components(n_components):
+    X = pd.DataFrame({'a': ['x', 'y', 'z']})
+    encoder = encoders.HashingEncoder(cols=['a'], n_components=n_components)
+    with pytest.raises(ValueError, match='n_components must be a positive integer'):
+        encoder.fit(X)
+
+
+@pytest.mark.parametrize('max_process', [1, 2])
+def test_hashing_trick_honors_explicit_method(max_process):
+    """A per-call method selects the buckets without changing the fitted encoder."""
+    df = pd.DataFrame({'city': ['paris', 'tokyo', 'paris']}, index=[13, 27, 45])
+    encoder = encoders.HashingEncoder(hash_method='md5', n_components=16, max_process=max_process)
+    encoder.fit(df)
+    before = encoder.transform(df)
+
+    actual = encoder.hashing_trick(df, hashing_method='sha256', N=16)
+    expected = encoders.HashingEncoder(
+        hash_method='sha256', n_components=16, max_process=1
+    ).fit_transform(df)
+    assert_frame_equal(actual, expected)
+    assert_frame_equal(encoder.transform(df), before)
+
+
+@pytest.mark.parametrize('max_process', [1, 2])
+def test_hashing_trick_defaults_to_configured_method(max_process):
+    """Omitting hashing_method must use the encoder's configured algorithm."""
+    df = pd.DataFrame({'city': ['paris', 'tokyo']}, index=[13, 27])
+    encoder = encoders.HashingEncoder(hash_method='sha256', max_process=max_process)
+
+    actual = encoder.hashing_trick(df, N=16)
+    expected = pd.DataFrame(0, index=df.index, columns=[f'col_{i}' for i in range(16)])
+    for row, city in df['city'].items():
+        bucket = int(hashlib.sha256(city.encode()).hexdigest(), 16) % 16
+        expected.at[row, f'col_{bucket}'] = 1
+    assert_frame_equal(actual, expected)
+
+
+@pytest.mark.parametrize('max_process', [1, 2])
+def test_hashed_columns_do_not_duplicate_passthrough_labels(max_process):
+    """A passthrough column named like a hash bucket keeps its values and a unique label."""
+    df = pd.DataFrame(
+        {'city': ['paris', 'tokyo', 'paris'], 'col_0': [10, 20, 30]}, index=[13, 27, 45]
+    )
+    encoder = encoders.HashingEncoder(cols=['city'], n_components=2, max_process=max_process)
+    result = encoder.fit_transform(df)
+
+    assert result.columns.is_unique
+    assert_array_equal(result['col_0'].to_numpy(), df['col_0'].to_numpy())
+    assert list(result.columns) == ['col_0#', 'col_1', 'col_0']
+    assert_array_equal(encoder.get_feature_names_out(), result.columns)
+    assert_frame_equal(encoder.transform(df), result)

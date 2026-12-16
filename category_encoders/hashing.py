@@ -194,7 +194,8 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         self.hash_method = hash_method
 
     def _fit(self, X, y=None, **kwargs):
-        pass
+        if not isinstance(self.n_components, (int, np.integer)) or self.n_components < 1:
+            raise ValueError('n_components must be a positive integer')
 
     def _transform(self, X, override_return_df=False):
         """Perform the transformation to new categorical data.
@@ -269,7 +270,9 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                     result[i, column_index] += 1
         return result
 
-    def hashing_trick_with_np_parallel(self, df: pd.DataFrame, N: int) -> pd.DataFrame:
+    def hashing_trick_with_np_parallel(
+        self, df: pd.DataFrame, N: int, hashing_method: str | None = None
+    ) -> pd.DataFrame:
         """Perform the hashing trick in parallel.
 
         Parameters
@@ -278,12 +281,16 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
            data to hash.
         N: int
            how many bits to use to represent the feature.
+        hashing_method: str, optional
+           Hash algorithm to use, defaulting to the encoder's hash_method.
 
         Returns
         -------
         pd.DataFrame
            hashed data.
         """
+        if hashing_method is None:
+            hashing_method = self.hash_method
         np_df = df.to_numpy()
         ctx = multiprocessing.get_context(self.process_creation_method)
 
@@ -292,7 +299,7 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                 list(
                     executor.map(
                         self.hash_chunk,
-                        [self.hash_method] * self.max_process,
+                        [hashing_method] * self.max_process,
                         np.array_split(np_df, self.max_process),
                         [N] * self.max_process,
                     )
@@ -301,7 +308,9 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
 
         return pd.DataFrame(result, index=df.index)
 
-    def hashing_trick_with_np_no_parallel(self, df: pd.DataFrame, N: int) -> pd.DataFrame:
+    def hashing_trick_with_np_no_parallel(
+        self, df: pd.DataFrame, N: int, hashing_method: str | None = None
+    ) -> pd.DataFrame:
         """Perform the hashing trick in a single thread (non-parallel).
 
         Parameters
@@ -310,19 +319,23 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
            data to hash.
         N: int
            how many bits to use to represent the feature.
+        hashing_method: str, optional
+           Hash algorithm to use, defaulting to the encoder's hash_method.
 
         Returns
         -------
         pd.DataFrame
            hashed data.
         """
+        if hashing_method is None:
+            hashing_method = self.hash_method
         np_df = df.to_numpy()
 
-        result = HashingEncoder.hash_chunk(self.hash_method, np_df, N)
+        result = HashingEncoder.hash_chunk(hashing_method, np_df, N)
 
         return pd.DataFrame(result, index=df.index)
 
-    def hashing_trick(self, X_in, hashing_method='md5', N=2, cols=None, make_copy=False):
+    def hashing_trick(self, X_in, hashing_method=None, N=2, cols=None, make_copy=False):
         """A basic hashing implementation with configurable dimensionality/precision.
 
         Performs the hashing trick on a pandas dataframe, `X`, using the hashing method from
@@ -334,7 +347,7 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         X_in: pandas dataframe
             description text
         hashing_method: string, optional
-            description text
+            Hash algorithm to use for this call only. Defaults to the encoder's hash_method.
         N: int, optional
             description text
         cols: list, optional
@@ -355,6 +368,8 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         Josh Attenberg (2009). Feature Hashing for Large Scale Multitask Learning. Proc. ICML.
 
         """
+        if hashing_method is None:
+            hashing_method = self.hash_method
         if hashing_method not in hashlib.algorithms_available:
             raise ValueError(
                 f"Hashing Method: {hashing_method} not available. "
@@ -369,15 +384,18 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         if cols is None:
             cols = X.columns
 
-        new_cols = [f'col_{d}' for d in range(N)]
-
         X_cat = X.loc[:, cols]
         X_num = X.loc[:, [x for x in X.columns if x not in cols]]
 
+        # append '#' where a hashed column would share its label with a passthrough column
+        used_names = set()
+        reserved = set(X_num.columns)
+        new_cols = [util.get_unique_column_name(f'col_{d}', used_names, reserved) for d in range(N)]
+
         if self.max_process == 1:
-            X_cat = self.hashing_trick_with_np_no_parallel(X_cat, N)
+            X_cat = self.hashing_trick_with_np_no_parallel(X_cat, N, hashing_method)
         else:
-            X_cat = self.hashing_trick_with_np_parallel(X_cat, N)
+            X_cat = self.hashing_trick_with_np_parallel(X_cat, N, hashing_method)
 
         X_cat.columns = new_cols
 

@@ -1,9 +1,98 @@
-v.2.13.0
-========
+Unreleased
+==========
 
 * Fix: ``RankHotEncoder`` preserves missing values in the encoded columns
   when ``handle_missing="return_nan"``, including when a missing value was
   absent during fitting (#583).
+
+* Fix: ``SummaryEncoder.drop_cols`` lists each dropped column once. It used
+  to repeat a column for every quantile and kept growing on each refit. A bad
+  ``handle_missing`` or ``handle_unknown`` value is now reported for
+  ``SummaryEncoder`` instead of ``QuantileEncoder``.
+
+* Fix: ``MultiHotEncoder`` matches integer items when the column arrives as
+  float (for example after a missing value upcast it). ``1.0`` used to become
+  the item ``'1.0'`` instead of ``'1'``, so every row was treated as unknown.
+
+* Fix: ``CatBoostEncoder`` uses the preceding category sum directly during
+  training so a large current target cannot erase earlier observations.
+
+* Fix: when ``y`` has a different length from ``X``, ``fit`` now raises
+  ``ValueError: The length of X is ... but length of y is ...``. Before, that
+  check was never reached and pandas raised ``Lengths must match to compare``
+  or ``Length of values does not match length of index`` instead.
+
+* Fix: ``BaseNEncoder``, ``BinaryEncoder`` and ``GrayEncoder`` accept
+  ``handle_unknown='indicator'`` together with ``handle_missing='return_nan'``.
+  ``fit`` raised ``AttributeError: 'numpy.ndarray' object has no attribute
+  'loc'`` for this combination; unknown labels now get their own code and
+  missing values encode as nan.
+
+* Fix: ``BaseEncoder._fit_min_group_lumping`` no longer folds missing values
+  into the ``min_group_size`` leftovers group under default
+  ``combine_min_nan_groups=True`` when ``handle_missing`` is ``'return_nan'``,
+  ``'ignore'``, or ``'indicator'``, preserving missing-value policy across
+  encoders (use ``combine_min_nan_groups='force'`` to override).
+
+* Fix: ``CountTargetEncoder`` appends ``#`` to multiclass output names as
+  needed to avoid clashes with existing inputs and other generated columns.
+
+* Fix: ``CatBoostEncoder`` avoids overflow when fitting category sums for large
+  integer targets or computing target statistics in low-precision floating point.
+
+* Fix: ``BaseEncoder.fit`` resets ``self.invariant_cols`` before computing
+  invariant columns on refit, so stale columns from a previous fit are no longer
+  dropped or retained when ``drop_invariant`` changes.
+
+* Fix: ``GrayEncoder`` now encodes ``handle_unknown='indicator'`` and
+  ``handle_missing='indicator'`` sentinel slots as Gray codewords instead of
+  leaving raw binary rows in the mapping, preventing codeword collisions with
+  observed categories and preserving ``NaN`` decoding in ``inverse_transform``.
+
+* Fix: ``SummaryEncoder`` preserves both quantile features and passthrough
+  columns when their names overlap, appending ``#`` to generated names as needed.
+
+* Fix: ``BackwardDifferenceEncoder``, ``HelmertEncoder``, ``PolynomialEncoder``
+  and ``SumEncoder`` no longer emit a missing-value sentinel column when fitted on
+  clean data with ``handle_missing='error'`` or ``handle_missing='return_nan'``
+  (#593).
+
+* Fix: ``inverse_transform`` now names the actual and expected width when the
+  encoded input has the wrong number of columns. ``OneHotEncoder``,
+  ``OrdinalEncoder``, ``BaseNEncoder`` and ``RankHotEncoder`` raise
+  ``Unexpected input dimension N, expected M`` from the shared inverse-transform
+  prologue, for DataFrame, ndarray and list input alike, instead of failing later
+  with a column-count or lookup error. Encoders that drop invariant columns keep
+  their dedicated message.
+
+* Fix: ``GLMMEncoder`` no longer raises ``ValueError`` when the target is constant
+  (for example in a cross-validation fold); like a singular fit, it encodes every
+  category as 0 (#619).
+
+* Fix: ``HashingEncoder.hashing_trick`` uses an explicitly supplied
+  ``hashing_method`` in both serial and parallel execution, without changing
+  the encoder's configured method.
+
+* Fix: ``HashingEncoder`` no longer emits duplicate column labels when a
+  passthrough column is named like a hash bucket (e.g. ``col_0``); generated
+  names get a ``#`` suffix as needed and passthrough columns keep their labels.
+
+v.2.13.0
+========
+
+* Fix: ``TargetEncoder`` rejects non-positive ``smoothing`` values during
+  fitting (``smoothing=0`` degenerates the sigmoid blend weight to a hard
+  threshold), and ``TargetEncoder`` and ``CountTargetEncoder`` reject
+  negative, non-finite and non-numeric ``min_samples_leaf`` values instead
+  of silently producing distorted or all-NaN encodings (#597).
+
+* Fix: ``CatBoostEncoder`` rejects non-finite, non-positive and non-numeric
+  ``a`` values during fitting instead of producing NaN or out-of-range
+  encodings (#599).
+
+* Fix: ``HashingEncoder`` rejects non-integer and non-positive
+  ``n_components`` values during fitting instead of failing later in
+  ``transform`` with unhelpful errors (#600).
 
 * Change: the unknown-category error raised at transform time is unified
   across encoders and now names the offending column:
@@ -214,6 +303,10 @@ v.2.13.0
   missing values as unknown labels. With ``handle_unknown='error'`` it raised
   during ``fit`` on any data containing a missing value; with
   ``handle_unknown='value'`` unseen labels were returned as NaN instead of 0 (#594).
+
+* Fix: ``CountEncoder`` no longer raises ``InvalidIndexError`` on integer columns
+  holding labels above 2**53. Fitting cast the labels to float64, which merged
+  neighbouring values such as ``2**62`` and ``2**62 + 1`` into one duplicate key (#616).
 
 v.2.11.2
 ========

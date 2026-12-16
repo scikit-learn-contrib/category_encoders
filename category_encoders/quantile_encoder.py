@@ -4,9 +4,7 @@ from __future__ import annotations
 
 __author__ = 'david26694', 'cmougan'
 
-import operator
 import warnings
-from functools import reduce
 from typing import Sequence
 
 import numpy as np
@@ -259,7 +257,8 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
     verbose: int
         integer indicating verbosity of the output. 0 for none.
     quantiles: list
-        list of floats indicating the statistical quantiles. Each element represent a column
+        List of statistical quantiles. Generated names such as `city_25` are
+        suffixed with `#` until they are unique among output columns.
     m: float
         this is the “m” in the m-probability estimate. Higher value of m results into stronger
         shrinking. M must be finite and non-negative. 0 for no smoothing.
@@ -399,6 +398,16 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
         """
         X, y = util.convert_inputs(X, y)
         util.validate_numeric_param(self.m, 'm')
+        # Check here so a bad value is reported for this encoder, not for
+        # the QuantileEncoders built below.
+        for name in ('handle_missing', 'handle_unknown'):
+            value = getattr(self, name)
+            valid = getattr(QuantileEncoder, f'_VALID_{name.upper()}')
+            if isinstance(value, str) and value not in valid:
+                raise ValueError(
+                    f'Unexpected {name} value {value!r} for '
+                    f'{type(self).__name__}. Supported values: {sorted(valid)}.'
+                )
         self.feature_names_in_ = X.columns.tolist()
         self.n_features_in_ = len(self.feature_names_in_)
 
@@ -414,6 +423,7 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
             raise ValueError('There are two quantiles that belong to the same rounded percentile')
 
         encoder_list = []
+        self.drop_cols = []
         for quantile in self.quantiles:
             enc = QuantileEncoder(
                 verbose=self.verbose,
@@ -428,22 +438,21 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
             )
             enc.fit(X.copy(), y)
             encoder_list.append(enc)
-            self.drop_cols += enc.invariant_cols
-        self.feature_names_out_ = reduce(
-            operator.add,
-            [
-                (
-                    [
-                        self._get_col_name(c, enc.quantile)
-                        for enc in encoder_list
-                        if c not in enc.invariant_cols
-                    ]
-                    if c in self.cols
-                    else [c]
-                )
-                for c in X.columns
-            ],
-        )
+            self.drop_cols += [col for col in enc.invariant_cols if col not in self.drop_cols]
+        used_names = set(X.columns).difference(self.cols)
+        self._quantile_names = [{} for _ in encoder_list]
+        self.feature_names_out_ = []
+        for col in X.columns:
+            if col not in self.cols:
+                self.feature_names_out_.append(col)
+                continue
+            for enc, names in zip(encoder_list, self._quantile_names, strict=True):
+                if col not in enc.invariant_cols:
+                    name = util.get_unique_column_name(
+                        self._get_col_name(col, enc.quantile), used_names
+                    )
+                    names[col] = name
+                    self.feature_names_out_.append(name)
         self.encoder_list = encoder_list
         return self
 
@@ -478,16 +487,13 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
         if columns is not None:
             X = self.encoder_list[0]._restore_fitted_dtypes(X)
 
-        orig_cols = X.columns
-        transformed_df = X.copy()
-        for idx, encoder in enumerate(self.encoder_list):
-            colname_mapping = {col: self._get_col_name(col, encoder.quantile) for col in self.cols}
-            X_encoded = encoder.transform(X.copy()).rename(columns=colname_mapping)
-            if idx == 0:
-                transformed_df = X_encoded
-            else:
-                new_feat = X_encoded[[c for c in X_encoded.columns if c not in orig_cols]]
-                transformed_df = pd.concat([transformed_df, new_feat], axis=1)
+        blocks = []
+        for encoder, names in zip(self.encoder_list, self._quantile_names, strict=True):
+            # Select the fitted columns before renaming, not by comparing labels with X.
+            encoded = encoder.transform(X)
+            blocks.append(encoded[list(names)].rename(columns=names))
+        # Let the encoders validate missing inputs before dropping source columns.
+        transformed_df = pd.concat([X.drop(columns=self.cols), *blocks], axis=1)
         feature_order = [c for c in self.get_feature_names_out() if c in transformed_df]
         transformed_df = transformed_df[feature_order]
 

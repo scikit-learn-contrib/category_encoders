@@ -195,3 +195,60 @@ def test_cat_boost_unknown_after_fitting_integers(handle_unknown, expected, know
             encoder.transform(X_test)
     else:
         np.testing.assert_allclose(encoder.transform(X_test)['col'], [5 / 3, expected, 3.0])
+
+
+@pytest.mark.parametrize('a', [0, -1, -0.5, np.nan, np.inf])
+def test_cat_boost_invalid_a(a):
+    X = pd.DataFrame({'col': ['a', 'a', 'b', 'b']})
+    y = pd.Series([1.0, 1.0, 0.0, 0.0])
+    encoder = encoders.CatBoostEncoder(cols=['col'], a=a)
+    with pytest.raises(ValueError, match='a must be a finite number strictly bigger than 0'):
+        encoder.fit(X, y)
+
+
+@pytest.mark.parametrize(
+    ('dtype', 'target'),
+    [
+        ('int64', 2**62),
+        ('Int64', -(2**62)),
+        ('uint64', 2**63),
+        ('UInt64', 2**63),
+        ('float32', 2**126),
+    ],
+)
+def test_cat_boost_constant_target_survives_aggregation(dtype, target):
+    """A constant target must also be the fitted encoding of every level."""
+    X = pd.DataFrame({'col': ['a', 'a', 'b', 'a']})
+    y = pd.Series([target] * len(X), dtype=dtype)
+    encoder = encoders.CatBoostEncoder(cols=['col'])
+
+    training = encoder.fit_transform(X, y)
+    result = encoder.transform(X)
+
+    assert pd.api.types.is_numeric_dtype(result['col'])
+    np.testing.assert_array_equal(training['col'], float(target))
+    np.testing.assert_array_equal(result['col'], float(target))
+
+
+@pytest.mark.parametrize('magnitude', [2**54, 2**62])
+def test_cat_boost_sums_large_integer_targets_before_rounding(magnitude):
+    """Casting each target to float would discard the difference of one."""
+    X = pd.DataFrame({'col': ['a', 'a', 'b', 'b']})
+    y = pd.Series([magnitude + 1, -magnitude, 0, 0], dtype='int64')
+    encoder = encoders.CatBoostEncoder(cols=['col']).fit(X, y)
+
+    result = encoder.transform(X)
+
+    # The prior is 1/4 and the two level sums are 1 and 0.
+    np.testing.assert_allclose(result['col'], [5 / 12, 5 / 12, 1 / 12, 1 / 12])
+
+
+def test_cat_boost_preserves_prefix_before_large_target():
+    """A large current target must not erase earlier targets in the same group."""
+    X = pd.DataFrame({'col': ['a', 'b', 'a', 'b']})
+    y = pd.Series([1.0, -1.0, 1e17, -1e17])
+
+    result = encoders.CatBoostEncoder(cols=['col']).fit_transform(X, y)
+
+    # The prior is zero. Only the first observation of each group should contribute.
+    np.testing.assert_array_equal(result['col'], [0.0, 0.0, 0.5, -0.5])

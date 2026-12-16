@@ -95,6 +95,18 @@ class TestGLMMEncoder(TestCase):
         self.assertTrue((result == 0).all().all())
 
     @unittest.skipUnless(HAS_STATSMODELS, 'GLMMEncoder requires statsmodels')
+    def test_constant_target_returns_zero_mapping(self):
+        """A constant target carries no category signal, so every level encodes to 0."""
+        X, _ = _binary_data()
+        for value in (0, 1, 2.5):
+            for binomial_target in (None, False):
+                with self.subTest(value=value, binomial_target=binomial_target):
+                    y = pd.Series(value, index=X.index)
+                    enc = encoders.GLMMEncoder(cols=['col'], binomial_target=binomial_target)
+                    result = enc.fit_transform(X, y)
+                    self.assertTrue((result == 0).all().all())
+
+    @unittest.skipUnless(HAS_STATSMODELS, 'GLMMEncoder requires statsmodels')
     def test_two_valued_target_labels(self):
         """Any two-valued target is encoded like the same target coded as {0, 1}."""
         X, y = _binary_data()

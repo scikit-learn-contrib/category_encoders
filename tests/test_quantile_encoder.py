@@ -163,6 +163,27 @@ class TestSummaryEncoder(unittest.TestCase):
                 summary_results[col_name].values,
             )
 
+    def test_quantile_names_colliding_with_passthrough_columns(self):
+        """Neither the first nor a later quantile should shadow an existing feature."""
+        X = pd.DataFrame(
+            {
+                'city': ['a', 'a', 'b', 'b'],
+                'city_25': [8, 9, 8, 7],
+                'city_25#': [101, 102, 103, 104],
+                'city_75': [10, 20, 30, 40],
+            },
+            index=[3, 1, 3, 2],
+        )
+        expected = X.drop(columns='city')
+        expected.insert(0, 'city_25##', [1.0, 1.0, 5.0, 5.0])
+        expected.insert(1, 'city_75#', [3.0, 3.0, 7.0, 7.0])
+        encoder = encoders.SummaryEncoder(cols=['city'], m=0)
+        result = encoder.fit_transform(X, [0, 4, 4, 8])
+
+        pd.testing.assert_frame_equal(result, expected)
+        np.testing.assert_array_equal(encoder.get_feature_names_out(), expected.columns)
+        pd.testing.assert_frame_equal(encoder.transform(X.iloc[::-1]), expected.iloc[::-1])
+
     def test_set_output(self):
         """SummaryEncoder supports set_output, also inside scikit-learn compositions."""
         X = self.df.assign(num=np.arange(len(self.df), dtype=float))
@@ -215,6 +236,28 @@ class TestSummaryEncoder(unittest.TestCase):
         encoder = encoders.SummaryEncoder().fit(self.df, self.target)
         with self.assertRaisesRegex(ValueError, 'Unexpected input dimension'):
             encoder.transform(np.zeros((2, 3)))
+
+    def test_drop_cols_lists_each_invariant_column_once_across_refits(self):
+        """drop_cols names each dropped column once, however many quantiles or fits."""
+        X = pd.DataFrame({'a': ['x', 'y', 'x', 'y'], 'c': ['k', 'k', 'k', 'k']})
+        y = pd.Series([1.0, 2.0, 3.0, 4.0])
+        encoder = encoders.SummaryEncoder(
+            cols=['a', 'c'], drop_invariant=True, quantiles=[0.25, 0.75]
+        )
+        encoder.fit(X, y)
+        self.assertEqual(encoder.drop_cols, ['c'])
+        encoder.fit(X, y)
+        self.assertEqual(encoder.drop_cols, ['c'])
+
+    def test_bad_handle_strategy_error_names_summary_encoder(self):
+        """A bad handle_missing or handle_unknown is reported for SummaryEncoder."""
+        for param in ('handle_missing', 'handle_unknown'):
+            with self.subTest(param=param):
+                encoder = encoders.SummaryEncoder(**{param: 'bogus'})
+                with self.assertRaisesRegex(
+                    ValueError, f'Unexpected {param} value .bogus. for SummaryEncoder'
+                ):
+                    encoder.fit(self.df, self.target)
 
 
 class TestSummaryEncoderHardening(unittest.TestCase):

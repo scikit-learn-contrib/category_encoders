@@ -97,6 +97,20 @@ class TestBaseNEncoder(TestCase):
         self.assertListEqual([0, 1], result.iloc[0, :].tolist())
         self.assertListEqual([1, 0], result.iloc[1, :].tolist())
 
+    def test_handle_unknown_indicator_with_handle_missing_return_nan(self):
+        """Unknown labels get their own code while missing values become nan."""
+        train = pd.DataFrame({'letter': ['a', 'b', 'c']})
+        test = pd.DataFrame({'letter': ['a', 'd', np.nan]})
+
+        encoder = encoders.BaseNEncoder(
+            handle_unknown='indicator', handle_missing='return_nan', base=2
+        )
+        result = encoder.fit(train).transform(test)
+
+        self.assertListEqual([0, 0, 1], result.iloc[0, :].tolist())
+        self.assertListEqual([1, 0, 1], result.iloc[1, :].tolist())
+        self.assertTrue(result.iloc[2, :].isna().all())
+
     def test_inverse_transform_have_nan_in_train(self):
         """Test the BaseNEncoder inverse_transform method with NaN in the training set."""
         train = pd.DataFrame({'city': ['chicago', np.nan]})
@@ -352,9 +366,11 @@ def test_inverse_transform_wrong_dimension_exact_message():
     good = enc.transform(X)
     extra = good.copy()
     extra['junk'] = 1
+    # the encoded frame is one column wider than the decoded one (col1 expands to
+    # two bits), so the shared width guard names the encoded width
     with pytest.raises(
         ValueError,
-        match=rf'^Unexpected input dimension \d+, expected {enc._dim}$',
+        match=rf'^Unexpected input dimension \d+, expected {len(enc.feature_names_out_)}$',
     ):
         enc.inverse_transform(extra)
 
