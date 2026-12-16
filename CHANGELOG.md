@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: ``transform`` on a DataFrame that holds the fitted columns in another
+  order now returns them in the fitted order. Before, the output followed the
+  input order, so it no longer matched ``get_feature_names_out``, and with
+  ``return_df=False`` the columns of the numpy result silently changed places.
+
 * Fix: ``RankHotEncoder`` preserves missing values in the encoded columns
   when ``handle_missing="return_nan"``, including when a missing value was
   absent during fitting (#583).
