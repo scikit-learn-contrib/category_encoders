@@ -241,3 +241,14 @@ def test_cat_boost_sums_large_integer_targets_before_rounding(magnitude):
 
     # The prior is 1/4 and the two level sums are 1 and 0.
     np.testing.assert_allclose(result['col'], [5 / 12, 5 / 12, 1 / 12, 1 / 12])
+
+
+def test_cat_boost_preserves_prefix_before_large_target():
+    """A large current target must not erase earlier targets in the same group."""
+    X = pd.DataFrame({'col': ['a', 'b', 'a', 'b']})
+    y = pd.Series([1.0, -1.0, 1e17, -1e17])
+
+    result = encoders.CatBoostEncoder(cols=['col']).fit_transform(X, y)
+
+    # The prior is zero. Only the first observation of each group should contribute.
+    np.testing.assert_array_equal(result['col'], [0.0, 0.0, 0.5, -0.5])

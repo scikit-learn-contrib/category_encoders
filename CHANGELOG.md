@@ -6,6 +6,9 @@ Unreleased
   ``handle_missing`` or ``handle_unknown`` value is now reported for
   ``SummaryEncoder`` instead of ``QuantileEncoder``.
 
+* Fix: ``CatBoostEncoder`` uses the preceding category sum directly during
+  training so a large current target cannot erase earlier observations.
+
 * Fix: when ``y`` has a different length from ``X``, ``fit`` now raises
   ``ValueError: The length of X is ... but length of y is ...``. Before, that
   check was never reached and pandas raised ``Lengths must match to compare``
