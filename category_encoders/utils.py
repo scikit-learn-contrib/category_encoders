@@ -646,6 +646,10 @@ def normalize_missing(values: pd.Series | pd.Index) -> pd.Series | pd.Index:
         if not new_index.is_unique and len(set(non_null)) == len(non_null):
             new_index = pd.Index(cleaned, dtype=object)
         return new_index
+    # Mapping nullable integers with missing rows can pass through float64
+    # on pandas 2, or leave pd.NA unmatched by the fitted NaN key on pandas 3.
+    if values.dtype.kind in 'iu' and values.hasnans:
+        values = values.astype(object)
     if values.dtype == object:
         return values.mask(values.isna(), np.nan)
     return values
@@ -696,12 +700,14 @@ def fit_category_target_map(series: pd.Series, y: pd.Series) -> pd.DataFrame:
     codes = category.codes.copy()
 
     codes[codes == -1] = len(categories)
-    categories = [*categories, np.nan]
-
-    return_map = pd.Series(categories, dtype=object)
-
     result = y.groupby(codes).agg(['sum', 'count'])
-    return result.rename(return_map)
+    # rename infers float64 from integer labels plus NaN, rounding IDs above 2**53.
+    if len(categories) in result.index and categories.inferred_type == 'integer':
+        labels = pd.Index([*categories, np.nan], dtype=object)
+        result.index = labels.take(result.index)
+        return result
+
+    return result.rename(pd.Series([*categories, np.nan], dtype=object))
 
 
 def finalize_encoding_mapping(

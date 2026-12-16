@@ -597,6 +597,18 @@ class TestMissingRepresentationHelpers(TestCase):
         result = append_unknown_sentinel(values)
         self.assertEqual(result.tolist(), [1, 2, 3, -1])
 
+    def test_large_integer_categories_with_a_missing_group(self):
+        """A missing key must not round adjacent integer IDs to the same float."""
+        for dtype in (object, 'Int64', 'UInt64'):
+            X = pd.DataFrame({'id': pd.Series([2**53, 2**53 + 1, None] * 2, dtype=dtype)})
+            for encoder, expected in (
+                (encoders.LeaveOneOutEncoder, [1.0, 4.0, 10.0]),
+                (encoders.CatBoostEncoder, [7 / 3, 13 / 3, 25 / 3]),
+            ):
+                with self.subTest(dtype=dtype, encoder=encoder):
+                    fitted = encoder(cols=['id']).fit(X, [0, 3, 9, 2, 5, 11])
+                    np.testing.assert_allclose(fitted.transform(X)['id'], expected * 2)
+
     def test_fit_category_target_map_indexes_categories_with_nan_last(self):
         """The shared sum/count map collects missing rows under a trailing NaN key."""
         series = pd.Series(['a', 'a', 'b', None])
