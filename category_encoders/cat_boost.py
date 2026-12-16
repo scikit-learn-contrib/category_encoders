@@ -223,7 +223,9 @@ class CatBoostEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
                 # String conversion can merge distinct levels such as 1 and '1'.
                 codes, _ = pd.factorize(X[col])
                 temp = y.groupby(codes).agg(['cumsum', 'cumcount'])
-                X[col] = (temp['cumsum'] - y + self._mean * self.a) / (temp['cumcount'] + self.a)
+                # Subtracting a large current target can erase the previous sum by rounding.
+                previous_sum = temp['cumsum'].groupby(codes).shift(fill_value=0.0)
+                X[col] = (previous_sum + self._mean * self.a) / (temp['cumcount'] + self.a)
 
             if self.handle_unknown == 'value':
                 if X[col].dtype.name == 'category':

@@ -249,6 +249,28 @@ class TestSummaryEncoder(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Unexpected input dimension'):
             encoder.transform(np.zeros((2, 3)))
 
+    def test_drop_cols_lists_each_invariant_column_once_across_refits(self):
+        """drop_cols names each dropped column once, however many quantiles or fits."""
+        X = pd.DataFrame({'a': ['x', 'y', 'x', 'y'], 'c': ['k', 'k', 'k', 'k']})
+        y = pd.Series([1.0, 2.0, 3.0, 4.0])
+        encoder = encoders.SummaryEncoder(
+            cols=['a', 'c'], drop_invariant=True, quantiles=[0.25, 0.75]
+        )
+        encoder.fit(X, y)
+        self.assertEqual(encoder.drop_cols, ['c'])
+        encoder.fit(X, y)
+        self.assertEqual(encoder.drop_cols, ['c'])
+
+    def test_bad_handle_strategy_error_names_summary_encoder(self):
+        """A bad handle_missing or handle_unknown is reported for SummaryEncoder."""
+        for param in ('handle_missing', 'handle_unknown'):
+            with self.subTest(param=param):
+                encoder = encoders.SummaryEncoder(**{param: 'bogus'})
+                with self.assertRaisesRegex(
+                    ValueError, f'Unexpected {param} value .bogus. for SummaryEncoder'
+                ):
+                    encoder.fit(self.df, self.target)
+
 
 class TestSummaryEncoderHardening(unittest.TestCase):
     """Hardening tests for SummaryEncoder mutation survivors."""

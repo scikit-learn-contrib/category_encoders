@@ -395,6 +395,16 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
         """
         X, y = util.convert_inputs(X, y)
         util.validate_numeric_param(self.m, 'm')
+        # Check here so a bad value is reported for this encoder, not for
+        # the QuantileEncoders built below.
+        for name in ('handle_missing', 'handle_unknown'):
+            value = getattr(self, name)
+            valid = getattr(QuantileEncoder, f'_VALID_{name.upper()}')
+            if isinstance(value, str) and value not in valid:
+                raise ValueError(
+                    f'Unexpected {name} value {value!r} for '
+                    f'{type(self).__name__}. Supported values: {sorted(valid)}.'
+                )
         self.feature_names_in_ = X.columns.tolist()
         self.n_features_in_ = len(self.feature_names_in_)
 
@@ -410,6 +420,7 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
             raise ValueError('There are two quantiles that belong to the same rounded percentile')
 
         encoder_list = []
+        self.drop_cols = []
         for quantile in self.quantiles:
             enc = QuantileEncoder(
                 verbose=self.verbose,
@@ -424,7 +435,7 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
             )
             enc.fit(X.copy(), y)
             encoder_list.append(enc)
-            self.drop_cols += enc.invariant_cols
+            self.drop_cols += [col for col in enc.invariant_cols if col not in self.drop_cols]
         used_names = set(X.columns).difference(self.cols)
         self._quantile_names = [{} for _ in encoder_list]
         self.feature_names_out_ = []
