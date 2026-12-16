@@ -179,6 +179,10 @@ class MultiHotEncoder(util.UnsupervisedTransformerMixin, util.BaseEncoder):
 
     def _split_cell(self, cell: object) -> list[str]:
         """Split one cell into its non-empty, whitespace-stripped items."""
+        if isinstance(cell, (float, np.floating)) and float(cell).is_integer():
+            # an integer column read as float (e.g. upcast by a missing value)
+            # must yield the same item as its integer form: '1', not '1.0'
+            cell = int(cell)
         return [
             item
             for item in (fragment.strip() for fragment in str(cell).split(self.delimiter))
