@@ -5,6 +5,9 @@ Unreleased
   float (for example after a missing value upcast it). ``1.0`` used to become
   the item ``'1.0'`` instead of ``'1'``, so every row was treated as unknown.
 
+* Fix: ``CatBoostEncoder`` uses the preceding category sum directly during
+  training so a large current target cannot erase earlier observations.
+
 * Fix: when ``y`` has a different length from ``X``, ``fit`` now raises
   ``ValueError: The length of X is ... but length of y is ...``. Before, that
   check was never reached and pandas raised ``Lengths must match to compare``
