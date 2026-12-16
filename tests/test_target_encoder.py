@@ -516,6 +516,23 @@ class TestTargetEncoder(TestCase):
         np.testing.assert_allclose(missing_first, missing_last)
         np.testing.assert_allclose(missing_first, [0.9936, 0.9881, 0.0576, 0.3571], atol=1e-4)
 
+    def test_hierarchy_leaf_alias_with_reversed_codes(self):
+        """A one-to-one city alias must not add a second round of smoothing."""
+        X = pd.DataFrame({'city': list('aabbccdd')})
+        y = pd.Series([0, 0, 0, 1, 1, 0, 1, 1])
+        alias = pd.Categorical(list('AABBCCDD'), categories=list('DCBA'), ordered=True)
+
+        def encode(hierarchy):
+            return encoders.TargetEncoder(
+                cols=['city'], min_samples_leaf=2, smoothing=1, hierarchy=hierarchy
+            ).fit_transform(X, y)
+
+        result = encode(pd.DataFrame({'HIER_city_1': alias}))
+        np.testing.assert_allclose(result['city'], [0.25, 0.25, 0.5, 0.5, 0.5, 0.5, 0.75, 0.75])
+
+        regions = pd.DataFrame({'HIER_city_1': list('NNNNSSSS')})
+        pd.testing.assert_frame_equal(encode(regions.assign(HIER_city_2=alias)), encode(regions))
+
     def test_hierarchy_dataframe_missing_values_under_several_parents(self):
         """Test a columnwise hierarchy where missing values belong to different parents."""
         X = pd.DataFrame({'A': ['a', np.nan, 'b', 'c', np.nan, 'a', 'b', 'c']})
