@@ -1,15 +1,15 @@
 Unreleased
 ==========
 
-* Fix: ``TargetEncoder`` no longer applies a second round of target smoothing when a
-  hierarchy level is a one-to-one relabeling of the encoded column whose category
-  ordering differs (e.g. an ordered categorical alias). Encoded values for such
-  hierarchies previously depended on the alias's category ordering.
-
 * Fix: when ``y`` has a different length from ``X``, ``fit`` now raises
   ``ValueError: The length of X is ... but length of y is ...``. Before, that
   check was never reached and pandas raised ``Lengths must match to compare``
   or ``Length of values does not match length of index`` instead.
+
+* Fix: ``TargetEncoder`` no longer applies a second round of target smoothing when a
+  hierarchy level is a one-to-one relabeling of the encoded column whose category
+  ordering differs (e.g. an ordered categorical alias). Encoded values for such
+  hierarchies previously depended on the alias's category ordering.
 
 * Fix: ``BaseNEncoder``, ``BinaryEncoder`` and ``GrayEncoder`` accept
   ``handle_unknown='indicator'`` together with ``handle_missing='return_nan'``.
