@@ -153,6 +153,19 @@ class TestUtils(TestCase):
         # shape mismatch
         self.assertRaises(ValueError, convert_inputs, barray, [1, 2, 3, 4])
 
+    def test_convert_inputs_length_mismatch_message(self):
+        """A target of the wrong length gets the length error, whatever its type."""
+        X_frame = pd.DataFrame({'col': ['a', 'b', 'c', 'a']})
+        X_array = X_frame.to_numpy()
+        y_values = [1, 0]
+        for X in [X_frame, X_array, X_array.tolist()]:
+            for y in [pd.Series(y_values), np.array(y_values), y_values, tuple(y_values)]:
+                with self.subTest(X=type(X).__name__, y=type(y).__name__):
+                    with self.assertRaisesRegex(
+                        ValueError, 'The length of X is 4 but length of y is 2'
+                    ):
+                        convert_inputs(X, y)
+
     def test_get_categorical_cols(self):
         """Test the get_categorical_cols function."""
         df = pd.DataFrame({'col': ['a', 'b']})
