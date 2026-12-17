@@ -249,13 +249,12 @@ class WOEEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         return mapping
 
     def _score(self, X, y):
+        rng = check_random_state(self.random_state) if self.randomized and y is not None else None
         for col in self.cols:
             # Score the column
             X[col] = X[col].map(self.mapping[col])
 
-            # Randomization is meaningful only for training data -> we do it only if y is present
-            if self.randomized and y is not None:
-                random_state_generator = check_random_state(self.random_state)
-                X[col] = X[col] * random_state_generator.normal(1.0, self.sigma, X[col].shape[0])
+            if rng is not None:
+                X[col] = X[col] * rng.normal(1.0, self.sigma, X[col].shape[0])
 
         return X

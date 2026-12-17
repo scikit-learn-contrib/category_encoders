@@ -249,7 +249,9 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         for switch in self.ordinal_encoder.mapping:
             column_mapping = switch.get('mapping')
             inverse = pd.Series(data=column_mapping.index, index=column_mapping.array)
-            X[switch.get('col')] = X[switch.get('col')].map(inverse).astype(switch.get('data_type'))
+            X[switch.get('col')] = util.restore_decoded_dtype(
+                X[switch.get('col')].map(inverse), switch.get('data_type')
+            )
 
             if self.handle_unknown == 'return_nan' and self.handle_missing == 'return_nan':
                 for col in self.cols:

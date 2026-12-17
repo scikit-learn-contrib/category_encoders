@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: ``inverse_transform`` across ``OrdinalEncoder``, ``OneHotEncoder``,
+  ``BaseNEncoder``, ``BinaryEncoder``, ``GrayEncoder``, and ``RankHotEncoder``
+  no longer raises on non-nullable integer columns or coerces ``NaN`` to
+  ``True`` on non-nullable ``bool`` columns when unmapped rows decode to ``NaN``.
+
 * Fix: fitting with ``composite_cols`` no longer appends the composite (and,
   with ``keep_components``, member) column names to the list passed as
   ``cols``. Reusing that list for another encoder used to fail with
@@ -12,9 +17,17 @@ Unreleased
   input order, so it no longer matched ``get_feature_names_out``, and with
   ``return_df=False`` the columns of the numpy result silently changed places.
 
+* Fix: with ``randomized=True`` and an integer seed, ``GLMMEncoder``,
+  ``JamesSteinEncoder``, ``MEstimateEncoder`` and ``WOEEncoder`` now draw
+  fresh noise for each column. Previously every column received the same
+  multipliers. Training remains reproducible and inference is unchanged.
+
 * Fix: ``RankHotEncoder`` preserves missing values in the encoded columns
   when ``handle_missing="return_nan"``, including when a missing value was
   absent during fitting (#583).
+
+* Performance: ``QuantileEncoder`` and ``SummaryEncoder`` skip per-category
+  quantile calculations for fully unique columns, which use the prior.
 
 * Fix: ``SummaryEncoder.drop_cols`` lists each dropped column once. It used
   to repeat a column for every quantile and kept growing on each refit. A bad
