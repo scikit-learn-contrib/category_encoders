@@ -953,6 +953,7 @@ class BaseEncoder(BaseEstimator):
         if 'cols' in params:
             self.use_default_cols = self.cols is None
             self.use_all_cols = isinstance(self.cols, str) and self.cols.lower() == 'all'
+            self._composite_added_cols = []
         return self
 
     def fit(self, X: X_type, y: y_type | None = None, **kwargs):
@@ -1246,7 +1247,10 @@ class BaseEncoder(BaseEstimator):
         elif self.use_default_cols:
             self.cols = get_categorical_cols(X)
         else:
-            self.cols = convert_cols_to_list(self.cols)
+            # build a new list, so the caller's list is never touched, and leave out
+            # the columns a previous fit appended for composite_cols
+            added = getattr(self, '_composite_added_cols', [])
+            self.cols = [col for col in convert_cols_to_list(self.cols) if col not in added]
 
     def _validate_min_group_params(self) -> None:
         """Raise ValueError when the min_group_size lumping parameters conflict."""
@@ -1316,6 +1320,7 @@ class BaseEncoder(BaseEstimator):
         Returns a new frame; the caller's X is never mutated.
         """
         self.composite_members_ = {}
+        self._composite_added_cols = []
         if not self.composite_cols:
             return X
 
@@ -1332,14 +1337,14 @@ class BaseEncoder(BaseEstimator):
             self.composite_members_[name] = tuple(group)
 
         X = pd.concat([X, pd.DataFrame(composites, index=X.index)], axis=1)
-        for name in composites:
-            if name not in self.cols:
-                self.cols.append(name)
+        added = [name for name in composites if name not in self.cols]
         if self.keep_components:
             for group in self.composite_members_.values():
                 for member in group:
-                    if member not in self.cols:
-                        self.cols.append(member)
+                    if member not in self.cols and member not in added:
+                        added.append(member)
+        self.cols = [*self.cols, *added]
+        self._composite_added_cols = added
         return X
 
     def _validate_composite_cols(self, X: pd.DataFrame) -> list[tuple[str, ...]]:
