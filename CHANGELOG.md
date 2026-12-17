@@ -1,6 +1,15 @@
 Unreleased
 ==========
 
+* Fix: ``transform`` on a DataFrame that holds the fitted columns in another
+  order now returns them in the fitted order. Before, the output followed the
+  input order, so it no longer matched ``get_feature_names_out``, and with
+  ``return_df=False`` the columns of the numpy result silently changed places.
+
+* Fix: ``RankHotEncoder`` preserves missing values in the encoded columns
+  when ``handle_missing="return_nan"``, including when a missing value was
+  absent during fitting (#583).
+
 * Performance: ``QuantileEncoder`` and ``SummaryEncoder`` skip per-category
   quantile calculations for fully unique columns, which use the prior.
 
@@ -13,6 +22,10 @@ Unreleased
   float (for example after a missing value upcast it). ``1.0`` used to become
   the item ``'1.0'`` instead of ``'1'``, so every row was treated as unknown.
 
+* Fix: ``LeaveOneOutEncoder`` and ``CatBoostEncoder`` keep large integer
+  categories distinct when the column also contains missing values. Rounding
+  adjacent IDs to the same float could cause ``InvalidIndexError`` during fit.
+
 * Fix: ``CatBoostEncoder`` uses the preceding category sum directly during
   training so a large current target cannot erase earlier observations.
 
@@ -20,6 +33,11 @@ Unreleased
   ``ValueError: The length of X is ... but length of y is ...``. Before, that
   check was never reached and pandas raised ``Lengths must match to compare``
   or ``Length of values does not match length of index`` instead.
+
+* Fix: ``TargetEncoder`` no longer applies a second round of target smoothing when a
+  hierarchy level is a one-to-one relabeling of the encoded column whose category
+  ordering differs (e.g. an ordered categorical alias). Encoded values for such
+  hierarchies previously depended on the alias's category ordering.
 
 * Fix: ``BaseNEncoder``, ``BinaryEncoder`` and ``GrayEncoder`` accept
   ``handle_unknown='indicator'`` together with ``handle_missing='return_nan'``.

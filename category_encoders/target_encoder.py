@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import pairwise
 from typing import Any
 
 import numpy as np
@@ -284,23 +285,27 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
                 if (isinstance(self.hierarchy, dict) and col in self.hierarchy) or (
                     isinstance(self.hierarchy, pd.DataFrame)
                 ):
-                    for i in range(self.hierarchy_depth[col]):
-                        col_hier = 'HIER_' + str(col) + '_' + str(i + 1)
-                        col_hier_m1 = (
-                            col
-                            if i == self.hierarchy_depth[col] - 1
-                            else 'HIER_' + str(col) + '_' + str(i + 2)
+                    # Compare partitions, not ordinal labels: ordered categoricals can
+                    # number the same groups differently. Skip aliases before mapping
+                    # priors so each parent is keyed by its next informative child.
+                    leaf_codes, _ = pd.factorize(X[col])
+                    levels = []
+                    for i in range(1, self.hierarchy_depth[col] + 1):
+                        level = f'HIER_{col}_{i}'
+                        codes, groups = pd.factorize(X[level])
+                        if len(groups) > 1 and not np.array_equal(codes, leaf_codes):
+                            levels.append(level)
+
+                    for col_hier, child in pairwise([*levels, col]):
+                        stats_hier = y.groupby(X[col_hier]).agg(['count', 'mean'])
+                        smoove_hier = self._weighting(stats_hier['count'])
+                        scalar_hier = (
+                            scalar * (1 - smoove_hier) + stats_hier['mean'] * smoove_hier
                         )
-                        if not X[col].equals(X[col_hier]) and len(X[col_hier].unique()) > 1:
-                            stats_hier = y.groupby(X[col_hier]).agg(['count', 'mean'])
-                            smoove_hier = self._weighting(stats_hier['count'])
-                            scalar_hier = (
-                                scalar * (1 - smoove_hier) + stats_hier['mean'] * smoove_hier
-                            )
-                            # key the parent prior by child ordinal code (codes need not follow
-                            # row order); a child seen under several parents in a columnwise
-                            # hierarchy gets the mean prior over its rows
-                            scalar = X[col_hier].map(scalar_hier).groupby(X[col_hier_m1]).mean()
+                        # key the parent prior by child ordinal code (codes need not follow
+                        # row order); a child seen under several parents in a columnwise
+                        # hierarchy gets the mean prior over its rows
+                        scalar = X[col_hier].map(scalar_hier).groupby(X[child]).mean()
 
                 stats = y.groupby(X[col]).agg(['count', 'mean'])
                 smoove = self._weighting(stats['count'])
