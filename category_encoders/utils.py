@@ -646,9 +646,10 @@ def normalize_missing(values: pd.Series | pd.Index) -> pd.Series | pd.Index:
         if not new_index.is_unique and len(set(non_null)) == len(non_null):
             new_index = pd.Index(cleaned, dtype=object)
         return new_index
-    # Mapping nullable integers with missing rows can pass through float64
-    # on pandas 2, or leave pd.NA unmatched by the fitted NaN key on pandas 3.
-    if values.dtype.kind in 'iu' and values.hasnans:
+    # Nullable dtypes can leave pd.NA unmatched by the fitted NaN key.
+    # Mapping nullable integers directly can also round large IDs on pandas 2.
+    uses_pd_na = getattr(values.dtype, 'na_value', None) is pd.NA
+    if (values.dtype.kind in 'iu' or uses_pd_na) and values.hasnans:
         values = values.astype(object)
     if values.dtype == object:
         return values.mask(values.isna(), np.nan)
