@@ -491,3 +491,31 @@ class TestLeftoversNameCollision(TestCase):
             with self.subTest(encoder=encoder.__name__):
                 with self.assertRaisesRegex(ValueError, r"min_group_name='A_B'.*retained"):
                     encoder(min_group_size=3, min_group_name='A_B').fit(self.X, self.y)
+
+
+@pytest.mark.parametrize('dtype', ['Int64', 'UInt64', 'Float64'])
+def test_min_group_lumping_folds_pd_na_on_nullable_numeric_dtypes(dtype):
+    """Nullable numeric dtypes with pd.NA fold missing rows into leftovers."""
+    X = pd.DataFrame({'c': pd.Series([1, 1, 1, 2, 3, pd.NA], dtype=dtype)})
+    y = pd.Series([0, 0, 0, 0, 0, 10])
+
+    X_obj = pd.DataFrame({'c': pd.Series([1, 1, 1, 2, 3, np.nan], dtype='object')})
+    expected_te = encoders.TargetEncoder(
+        cols=['c'], min_group_size=2, min_samples_leaf=1, smoothing=1
+    ).fit_transform(X_obj, y)['c']
+
+    te = encoders.TargetEncoder(cols=['c'], min_group_size=2, min_samples_leaf=1, smoothing=1)
+    out_te = te.fit_transform(X, y)['c']
+    np.testing.assert_allclose(out_te, expected_te)
+    assert any(pd.isna(k) for k in te.min_group_lumping_['c'])
+
+    oe = encoders.OrdinalEncoder(cols=['c'], min_group_size=2).fit(X)
+    assert oe.transform(X)['c'].tolist() == [1, 1, 1, 2, 2, 2]
+    # Cross-dtype transform with None/np.nan matches the canonical NaN lumping key.
+    probe = pd.DataFrame({'c': pd.Series([1, None, np.nan], dtype='object')})
+    assert oe.transform(probe)['c'].tolist() == [1, 2, 2]
+
+    ohe = encoders.OneHotEncoder(cols=['c'], min_group_size=2, use_cat_names=True).fit_transform(X)
+    assert len(ohe.columns) == 2
+    assert 'c_nan' not in ohe.columns
+    np.testing.assert_array_equal(ohe.iloc[3:].to_numpy(), [[0, 1], [0, 1], [0, 1]])
