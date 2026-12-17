@@ -11,7 +11,13 @@ from typing import Callable, Hashable, Iterable, Sequence
 import numpy as np
 import pandas as pd
 import sklearn.base
-from pandas.api.types import is_numeric_dtype, is_object_dtype, is_string_dtype
+from pandas.api.types import (
+    is_bool_dtype,
+    is_integer_dtype,
+    is_numeric_dtype,
+    is_object_dtype,
+    is_string_dtype,
+)
 from pandas.core.dtypes.dtypes import CategoricalDtype
 from scipy.sparse import csr_matrix
 from sklearn.base import BaseEstimator
@@ -684,6 +690,24 @@ def append_unknown_sentinel(values) -> np.ndarray:
     sentinel) has exactly one implementation to guard.
     """
     return np.append(values, UNKNOWN_SENTINEL)
+
+
+def restore_decoded_dtype(values: pd.Series, dtype) -> pd.Series:
+    """Restore the fitted column dtype on decoded values without corrupting NA rows.
+
+    Non-nullable NumPy integer dtypes fail to cast NA rows, and non-nullable
+    NumPy bool coerces ``NaN`` to ``True``. Nullable extension, categorical,
+    floating, string, datetime, and object dtypes represent NA directly.
+    """
+    if dtype is None:
+        return values
+    if (
+        values.isna().any()
+        and not isinstance(dtype, pd.api.extensions.ExtensionDtype)
+        and (is_integer_dtype(dtype) or is_bool_dtype(dtype))
+    ):
+        return values
+    return values.astype(dtype)
 
 
 def fit_category_target_map(series: pd.Series, y: pd.Series) -> pd.DataFrame:

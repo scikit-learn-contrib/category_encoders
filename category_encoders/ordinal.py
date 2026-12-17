@@ -243,7 +243,9 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         for switch in self.mapping:
             column_mapping = switch.get('mapping')
             inverse = pd.Series(data=column_mapping.index, index=column_mapping.values)
-            X[switch.get('col')] = X[switch.get('col')].map(inverse).astype(switch.get('data_type'))
+            X[switch.get('col')] = util.restore_decoded_dtype(
+                X[switch.get('col')].map(inverse), switch.get('data_type')
+            )
 
         return self._inverse_transform_output(X)
 
