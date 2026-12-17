@@ -1,6 +1,13 @@
 Unreleased
 ==========
 
+* Fix: ``BaseEncoder`` ``min_group_size`` lumping now handles nullable numeric
+  dtypes (``Int64``, ``UInt64``, ``Float64``) containing ``pd.NA``. Previously
+  ``.fillna(np.nan)`` left ``pd.NA`` unmapped during lumping, so missing rows
+  were excluded from ``combine_min_nan_groups=True`` / ``'force'`` lumping,
+  corrupting target statistics, adding spurious ``c_nan`` columns, and
+  float-mangling retained integer labels.
+
 * Fix: ``inverse_transform`` across ``OrdinalEncoder``, ``OneHotEncoder``,
   ``BaseNEncoder``, ``BinaryEncoder``, ``GrayEncoder``, and ``RankHotEncoder``
   no longer raises on non-nullable integer columns or coerces ``NaN`` to
