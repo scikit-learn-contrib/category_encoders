@@ -90,6 +90,24 @@ def _assert_finite(out):
     assert np.isfinite(arr).all()
 
 
+@pytest.mark.parametrize(
+    'encoder_name',
+    [name for name in SUPERVISED if 'randomized' in encoder_class(name)().get_params()],
+)
+def test_seeded_noise_advances_between_columns(encoder_name):
+    """An integer seed should reproduce a single random stream across columns."""
+    values = list('aaaabbbbccccdddd')
+    X = pd.DataFrame({'first': values, 'second': values})
+    y = [0, 0, 1, 0, 1, 0, 1, 1] * 2
+    encoder = encoder_class(encoder_name)(randomized=True, random_state=7).fit(X, y)
+    plain = encoder.transform(X)
+    rng = np.random.RandomState(7)
+    expected = plain * rng.normal(1.0, encoder.sigma, size=(2, len(X))).T
+    training = encoder.transform(X, y)
+    pd.testing.assert_frame_equal(training, expected)
+    pd.testing.assert_frame_equal(encoder.transform(X, y), training)
+
+
 @pytest.mark.parametrize('encoder_name', ALL_ENCODERS)
 def test_fit_returns_self(encoder_name):
     """Fit returns the encoder itself, per the sklearn transformer contract."""

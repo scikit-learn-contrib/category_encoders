@@ -6,6 +6,11 @@ Unreleased
   input order, so it no longer matched ``get_feature_names_out``, and with
   ``return_df=False`` the columns of the numpy result silently changed places.
 
+* Fix: with ``randomized=True`` and an integer seed, ``GLMMEncoder``,
+  ``JamesSteinEncoder``, ``MEstimateEncoder`` and ``WOEEncoder`` now draw
+  fresh noise for each column. Previously every column received the same
+  multipliers. Training remains reproducible and inference is unchanged.
+
 * Fix: ``RankHotEncoder`` preserves missing values in the encoded columns
   when ``handle_missing="return_nan"``, including when a missing value was
   absent during fitting (#583).
