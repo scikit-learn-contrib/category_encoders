@@ -161,6 +161,29 @@ class TestCompositeCols(TestCase):
         result = composite.fit(X, y).transform(X, y)
         self.assertEqual(list(result.columns), ['region', 'product|color'])
 
+    def test_fit_leaves_the_callers_cols_list_alone(self):
+        """The composite and kept member names must not leak into the list passed as cols."""
+        X, y = make_dataset()
+        cols = ['region']
+        encoders.TargetEncoder(
+            cols=cols, composite_cols=[('product', 'color')], keep_components=True
+        ).fit(X, y)
+        self.assertEqual(cols, ['region'])
+        # the same list can still be handed to another encoder
+        encoders.OneHotEncoder(cols=cols).fit(X)
+
+    def test_refit_without_composites_drops_composite_cols(self):
+        """Columns appended for composite_cols do not survive into a refit without them."""
+        X, y = make_dataset()
+        composite = encoders.TargetEncoder(
+            cols=['region'], composite_cols=[('product', 'color')], keep_components=True
+        )
+        composite.fit(X, y)
+        composite.set_params(composite_cols=None, keep_components=False)
+        result = composite.fit(X, y).transform(X)
+        self.assertEqual(composite.cols, ['region'])
+        self.assertEqual(list(result.columns), ['product', 'color', 'region'])
+
     def test_default_composite_cols_is_parity(self):
         """Without composites the encoder behaves exactly as before."""
         X, y = make_dataset()
