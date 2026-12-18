@@ -51,6 +51,17 @@ class TestMultiClassWrapper(TestCase):
             'The content should be the same regardless whether we pass Numpy or Pandas data type.',
         )
 
+    def test_drop_invariant_per_class(self):
+        """A column can be predictive for only one of the binary targets."""
+        x = pd.DataFrame({'store': ['A'] * 3 + ['B'] * 3, 'amount': range(6)})
+        y = ['red', 'green', 'red', 'blue', 'green', 'blue']
+        wrapper = PolynomialWrapper(encoders.MEstimateEncoder(m=1, drop_invariant=True))
+
+        # Both stores have the same rate for green, but only B has blue sales.
+        expected = pd.DataFrame({'amount': range(6), 'store_blue': [1 / 12] * 3 + [7 / 12] * 3})
+        pd.testing.assert_frame_equal(wrapper.fit_transform(x, y), expected)
+        pd.testing.assert_frame_equal(wrapper.transform(x.iloc[:2]), expected.iloc[:2])
+
     def test_transform_only_selected(self):
         """Test that the wrapper only transforms the selected columns."""
         x = pd.DataFrame(
