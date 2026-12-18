@@ -32,6 +32,10 @@ Unreleased
   float (for example after a missing value upcast it). ``1.0`` used to become
   the item ``'1.0'`` instead of ``'1'``, so every row was treated as unknown.
 
+* Fix: ``OrdinalEncoder`` keeps large integer labels distinct when fitting
+  with missing values. A label seen during fitting could be encoded as
+  unknown after rounding to float64.
+
 * Fix: ``LeaveOneOutEncoder`` and ``CatBoostEncoder`` keep large integer
   categories distinct when the column also contains missing values. Rounding
   adjacent IDs to the same float could cause ``InvalidIndexError`` during fit.
