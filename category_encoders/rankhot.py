@@ -283,7 +283,9 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             reencode = arrs.sum(axis=1).rename(col)
 
             orig_dtype = ordinal_mapping.get('data_type')
-            reencode2 = reencode.replace(0, np.nan).replace(inv_map).astype(orig_dtype)
+            reencode2 = util.restore_decoded_dtype(
+                reencode.replace(0, np.nan).replace(inv_map), orig_dtype
+            )
 
             X = self._create_dataframe(X, reencode2, col)
 
