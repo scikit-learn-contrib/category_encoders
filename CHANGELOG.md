@@ -6,6 +6,10 @@ Unreleased
   no longer raises on non-nullable integer columns or coerces ``NaN`` to
   ``True`` on non-nullable ``bool`` columns when unmapped rows decode to ``NaN``.
 
+* Fix: ``LeaveOneOutEncoder`` and ``CatBoostEncoder`` now use the fitted
+  missing group for nullable string and boolean columns. Missing rows
+  could previously return NaN with ``handle_missing="value"``.
+
 * Fix: ``transform`` on a DataFrame that holds the fitted columns in another
   order now returns them in the fitted order. Before, the output followed the
   input order, so it no longer matched ``get_feature_names_out``, and with

@@ -597,6 +597,18 @@ class TestMissingRepresentationHelpers(TestCase):
         result = append_unknown_sentinel(values)
         self.assertEqual(result.tolist(), [1, 2, 3, -1])
 
+    def test_nullable_columns_use_the_fitted_missing_group(self):
+        """A nullable string or boolean must find the statistics fitted for missing rows."""
+        for dtype, label in (('string', 'a'), ('boolean', True)):
+            X = pd.DataFrame({'col': pd.Series([label, label, None, None], dtype=dtype)})
+            for encoder, expected in (
+                (encoders.LeaveOneOutEncoder, [0.0, 1.0]),
+                (encoders.CatBoostEncoder, [1 / 6, 5 / 6]),
+            ):
+                with self.subTest(dtype=dtype, encoder=encoder):
+                    fitted = encoder(cols=['col']).fit(X, [0, 0, 1, 1])
+                    np.testing.assert_allclose(fitted.transform(X.iloc[::2])['col'], expected)
+
     def test_large_integer_categories_with_a_missing_group(self):
         """A missing key must not round adjacent integer IDs to the same float."""
         for dtype in (object, 'Int64', 'UInt64'):
