@@ -8,6 +8,11 @@ Unreleased
   corrupting target statistics, adding spurious ``c_nan`` columns, and
   float-mangling retained integer labels.
 
+* Fix: ``SumEncoder``, ``HelmertEncoder``, ``BackwardDifferenceEncoder`` and
+  ``PolynomialEncoder`` with ``handle_unknown="indicator"`` now keep the unknown
+  indicator column when the fitted column has a single category. Before, the
+  column encoded to zero columns, so known and unknown values looked the same.
+
 * Fix: ``inverse_transform`` across ``OrdinalEncoder``, ``OneHotEncoder``,
   ``BaseNEncoder``, ``BinaryEncoder``, ``GrayEncoder``, and ``RankHotEncoder``
   no longer raises on non-nullable integer columns or coerces ``NaN`` to
