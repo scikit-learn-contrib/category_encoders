@@ -115,6 +115,12 @@ Unreleased
   passthrough column is named like a hash bucket (e.g. ``col_0``); generated
   names get a ``#`` suffix as needed and passthrough columns keep their labels.
 
+* Fix: ``CatBoostEncoder.transform`` now casts ``CategoricalDtype`` inputs to
+  numeric output under all ``handle_unknown`` strategies. Previously, casting
+  only ran when ``handle_unknown='value'``, so ``'return_nan'`` and ``'error'``
+  leaked ``CategoricalDtype`` columns on clean data and raised ``TypeError``
+  when filling unseen missing values.
+
 v.2.13.0
 ========
 

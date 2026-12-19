@@ -252,3 +252,23 @@ def test_cat_boost_preserves_prefix_before_large_target():
 
     # The prior is zero. Only the first observation of each group should contribute.
     np.testing.assert_array_equal(result['col'], [0.0, 0.0, 0.5, -0.5])
+
+
+@pytest.mark.parametrize('handle_unknown', ['value', 'return_nan', 'error'])
+def test_cat_boost_categorical_returns_numeric_and_handles_unseen_missing(handle_unknown):
+    """Categorical inputs produce float outputs and never crash on unseen missing values."""
+    X_train = pd.DataFrame({'col': pd.Categorical(['a', 'a', 'b', 'b'])})
+    y_train = pd.Series([0.0, 0.0, 1.0, 1.0])
+    X_test_nan = pd.DataFrame({'col': pd.Categorical(['a', np.nan])})
+
+    enc = encoders.CatBoostEncoder(
+        cols=['col'], handle_unknown=handle_unknown, handle_missing='value'
+    ).fit(X_train, y_train)
+
+    clean = enc.transform(X_train)
+    assert pd.api.types.is_numeric_dtype(clean['col'])
+    np.testing.assert_allclose(clean['col'], [1 / 6, 1 / 6, 5 / 6, 5 / 6])
+
+    with_nan = enc.transform(X_test_nan)
+    assert pd.api.types.is_numeric_dtype(with_nan['col'])
+    np.testing.assert_allclose(with_nan['col'], [1 / 6, 0.5])
