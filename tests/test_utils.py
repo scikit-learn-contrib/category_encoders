@@ -153,6 +153,18 @@ class TestUtils(TestCase):
         # shape mismatch
         self.assertRaises(ValueError, convert_inputs, barray, [1, 2, 3, 4])
 
+    def test_convert_inputs_uses_dataframe_target_index(self):
+        """A one-column target frame supplies its index just like a Series."""
+        values = np.array([[7], [4], [0]])
+        target = pd.DataFrame({'label': [1, 0, 1]}, index=[9, 3, 7])
+
+        X, y = convert_inputs(values, target, index=[0, 1, 2])
+
+        pd.testing.assert_frame_equal(X, pd.DataFrame(values, index=target.index))
+        pd.testing.assert_series_equal(y, target['label'])
+        with self.assertRaisesRegex(ValueError, 'indexes, but they do not match'):
+            convert_inputs(pd.DataFrame(values), target)
+
     def test_convert_inputs_length_mismatch_message(self):
         """A target of the wrong length gets the length error, whatever its type."""
         X_frame = pd.DataFrame({'col': ['a', 'b', 'c', 'a']})

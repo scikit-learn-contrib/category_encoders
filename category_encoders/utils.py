@@ -143,11 +143,10 @@ def convert_inputs(
         Whether to deep-copy `X`.
     """
     X_is_pandas = isinstance(X, (pd.DataFrame, pd.Series))
-    y_is_series = isinstance(y, pd.Series)
     y_is_pandas = isinstance(y, (pd.Series, pd.DataFrame))
     # Build X and y first and share the index only after the length check,
     # so a y of the wrong length gets that check's message and not a pandas error.
-    X = convert_input(X, columns=columns, deep=deep, index=None if y_is_series else index)
+    X = convert_input(X, columns=columns, deep=deep, index=None if y_is_pandas else index)
     if y is not None:
         y = convert_input_vector(y, index=None)
         if X.shape[0] != y.shape[0]:
@@ -161,7 +160,7 @@ def convert_inputs(
         # N.B.: If either was already pandas, it keeps its index.
         if not y_is_pandas:
             y.index = X.index
-        elif y_is_series and not X_is_pandas:
+        elif not X_is_pandas:
             X.index = y.index
 
         if any(X.index != y.index):
