@@ -1,5 +1,6 @@
 """M-probability estimate."""
 
+import numpy as np
 from sklearn.utils.random import check_random_state
 
 import category_encoders.utils as util
@@ -202,6 +203,11 @@ class MEstimateEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         mapping = {}
 
         # Calculate global statistics
+        if y.dtype.kind in 'iu' and len(y):
+            # Sum in Python integers if a sum could overflow int64, as CatBoostEncoder does.
+            largest = max(abs(int(y.min())), abs(int(y.max())))
+            if largest * len(y) > np.iinfo(np.int64).max:
+                y = y.astype(object)
         self._sum = y.sum()
         self._count = y.count()
         prior = self._sum / self._count
@@ -211,6 +217,8 @@ class MEstimateEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
             values = switch.get('mapping')
             # Calculate sum and count of the target for each unique value in the feature col
             stats = y.groupby(X[col]).agg(['sum', 'count'])  # Count of x_{i,+} and x_i
+            if y.dtype == object:
+                stats['sum'] = stats['sum'].astype(float)
 
             # Calculate the m-probability estimate
             estimate = (stats['sum'] + prior * self.m) / (stats['count'] + self.m)
