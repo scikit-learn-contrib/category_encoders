@@ -143,3 +143,23 @@ def test_contrast_encoders_return_nan_excludes_missing_from_contrast_matrix(enco
     x_single_nan = pd.DataFrame({'cat': ['A', np.nan]})
     out_single = encoder_cls(handle_missing='return_nan').fit_transform(x_single_nan)
     assert out_single.shape == (2, 0)
+
+
+@pytest.mark.parametrize(
+    'encoder_cls',
+    [
+        ce.SumEncoder,
+        ce.HelmertEncoder,
+        ce.BackwardDifferenceEncoder,
+        ce.PolynomialEncoder,
+    ],
+)
+def test_contrast_encoders_single_level_keeps_unknown_indicator(encoder_cls):
+    """One fitted category plus the unknown indicator is two levels, so one column."""
+    enc = encoder_cls(handle_unknown='indicator').fit(pd.DataFrame({'cat': ['A', 'A']}))
+    out = enc.transform(pd.DataFrame({'cat': ['A', 'Z']}))
+
+    # same coding as a two-level fit where the second level stands in for unknown
+    expected = encoder_cls().fit_transform(pd.DataFrame({'cat': ['A', 'B']}))
+    np.testing.assert_allclose(out.to_numpy(), expected.to_numpy(), atol=1e-12)
+    assert out.shape == (2, 1)
