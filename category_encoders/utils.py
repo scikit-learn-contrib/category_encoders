@@ -806,6 +806,44 @@ def finalize_encoding_mapping(
     return estimate
 
 
+def expand_encoded_columns(
+    X: pd.DataFrame, mapping: list[dict[str, str | pd.DataFrame]]
+) -> pd.DataFrame:
+    """Replace each encoded column by the columns its mapping expands it to.
+
+    Parameters
+    ----------
+    X: pd.DataFrame
+        Ordinally encoded data. It is not modified.
+    mapping: list[dict[str, str | pd.DataFrame]]
+        Column name and encoding matrix, indexed by ordinal value, per encoded column.
+
+    Returns
+    -------
+    pd.DataFrame
+        Data with every encoded column expanded in its original position.
+    """
+    encoded = {}
+    for switch in mapping:
+        col = switch.get('col')
+        # reindex actually applies the mapping
+        encoded[col] = switch.get('mapping').reindex(X[col]).set_index(X.index)
+
+    # Assemble with a single concat: adding one encoded column at a time copies
+    # the growing frame on every step. Neighbouring columns that are not encoded
+    # stay together in one slice.
+    blocks = []
+    start = 0
+    for stop, col in enumerate(X.columns):
+        if col in encoded:
+            blocks += [X.iloc[:, start:stop], encoded[col]]
+            start = stop + 1
+    blocks.append(X.iloc[:, start:])
+
+    # verify_integrity: an encoded name may collide with another output column
+    return pd.concat(blocks, axis=1, verify_integrity=True)
+
+
 class BaseEncoder(BaseEstimator):
     """BaseEstimator class for all encoders.
 

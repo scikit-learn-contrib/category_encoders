@@ -14,6 +14,7 @@ from category_encoders.utils import (
     build_min_group_map,
     convert_input_vector,
     convert_inputs,
+    expand_encoded_columns,
     fit_category_target_map,
     flatten_reverse_dict,
     get_categorical_cols,
@@ -619,4 +620,47 @@ class TestMissingRepresentationHelpers(TestCase):
         self.assertEqual(result.loc['a', 'count'], 2)
         self.assertEqual(result.loc[result.index[-1], 'sum'], 4.0)
         self.assertEqual(result.loc[result.index[-1], 'count'], 1)
+
+    def test_expand_encoded_columns_expands_in_place(self):
+        """Encoded columns expand where they were; the rest and the input stay as they are."""
+        X = pd.DataFrame(
+            {'n': [0.5, 1.5], 'b': [2, 1], 'm': [True, False], 'k': ['x', 'y'], 'a': [1, 2]},
+            index=[7, 7],
+        )
+        before = X.copy(deep=True)
+        codes = pd.Index([1, 2])
+        mapping = [
+            {'col': 'a', 'mapping': pd.DataFrame({'a_0': [0, 1], 'a_1': [1, 0]}, index=codes)},
+            {'col': 'b', 'mapping': pd.DataFrame({'b_0': [0.0, np.nan]}, index=codes)},
+        ]
+        expected = pd.DataFrame(
+            {
+                'n': [0.5, 1.5],
+                'b_0': [np.nan, 0.0],
+                'm': [True, False],
+                'k': ['x', 'y'],
+                'a_0': [0, 1],
+                'a_1': [1, 0],
+            },
+            index=[7, 7],
+        )
+        pd.testing.assert_frame_equal(expand_encoded_columns(X, mapping), expected)
+        pd.testing.assert_frame_equal(X, before)
+
+    def test_expand_encoded_columns_never_returns_duplicate_names(self):
+        """An encoded name that equals a column that is not encoded must raise."""
+        X = pd.DataFrame({'a': ['x', 'y', 'z'], 'a_0': [1, 2, 3]})
+        for encoder in (encoders.BinaryEncoder, encoders.HelmertEncoder):
+            with self.subTest(encoder=encoder), self.assertRaises(ValueError):
+                encoder(cols=['a']).fit(X)
+
+    def test_encoded_column_named_like_another_encoded_output(self):
+        """'a' expands to 'a_0', which is also the name of an encoded input column."""
+        X = pd.DataFrame({'a': ['x', 'y', 'z'], 'a_0': ['p', 'p', 'q']})
+        for encoder in (encoders.BinaryEncoder, encoders.HelmertEncoder):
+            with self.subTest(encoder=encoder):
+                result = encoder().fit_transform(X)
+                expected = encoder().fit_transform(X.rename(columns={'a_0': 'b'}))
+                self.assertTrue(result.columns.is_unique)
+                np.testing.assert_array_equal(result.to_numpy(), expected.to_numpy())
 

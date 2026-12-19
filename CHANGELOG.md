@@ -23,6 +23,12 @@ Unreleased
 * Performance: ``QuantileEncoder`` and ``SummaryEncoder`` skip per-category
   quantile calculations for fully unique columns, which use the prior.
 
+* Performance: ``BaseNEncoder``, ``BinaryEncoder``, ``GrayEncoder`` and the
+  contrast encoders assemble the ``transform`` output with a single concat
+  instead of copying the growing frame once per encoded column. Encoding a
+  column together with one named like its output (``a`` and ``a_0``) no longer
+  raises.
+
 * Fix: ``SummaryEncoder.drop_cols`` lists each dropped column once. It used
   to repeat a column for every quantile and kept growing on each refit. A bad
   ``handle_missing`` or ``handle_unknown`` value is now reported for

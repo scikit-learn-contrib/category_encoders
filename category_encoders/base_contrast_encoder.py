@@ -187,18 +187,4 @@ class BaseContrastEncoder(util.UnsupervisedTransformerMixin, util.BaseEncoder):
         pd.DataFrame
             Encoded data.
         """
-        cols = X.columns.tolist()
-
-        for switch in mapping:
-            col = switch.get('col')
-            mod = switch.get('mapping')
-
-            # reindex actually applies the mapping
-            base_df = mod.reindex(X[col])
-            base_df = base_df.set_index(X.index)
-            X = pd.concat([base_df, X], axis=1)
-
-            old_column_index = cols.index(col)
-            cols[old_column_index : old_column_index + 1] = mod.columns
-
-        return X.reindex(columns=cols)
+        return util.expand_encoded_columns(X, mapping)
