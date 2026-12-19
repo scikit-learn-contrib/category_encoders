@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``MEstimateEncoder`` no longer overflows ``int64`` when summing large
+  integer targets, which produced negative or wrapped encodings. It now sums in
+  Python integers when needed, matching ``CatBoostEncoder``.
+
 * Fix: ``BaseEncoder`` ``min_group_size`` lumping now handles nullable numeric
   dtypes (``Int64``, ``UInt64``, ``Float64``) containing ``pd.NA``. Previously
   ``.fillna(np.nan)`` left ``pd.NA`` unmapped during lumping, so missing rows
