@@ -1267,6 +1267,12 @@ class BaseEncoder(BaseEstimator):
                 "'combine_min_nan_groups' == 'force'."
             )
 
+    @staticmethod
+    def _normalize_for_lumping(values: pd.Series) -> pd.Series:
+        """Cast to object with canonical np.nan missing markers for lumping."""
+        normalized = values.astype(object)
+        return normalized.mask(normalized.isna(), np.nan)
+
     def _fit_min_group_lumping(self, X: pd.DataFrame) -> dict[str, dict]:
         """Learn per-column lumping maps from min_group_size / min_group_name.
 
@@ -1294,8 +1300,8 @@ class BaseEncoder(BaseEstimator):
 
         lumping = {}
         for col in self.cols:
-            # normalize None to NaN so both spellings of missing share one group
-            group_sizes = X[col].fillna(np.nan).value_counts(dropna=False)
+            # normalize None and pd.NA to np.nan so all missing spellings share one group
+            group_sizes = self._normalize_for_lumping(X[col]).value_counts(dropna=False)
             _, lumping_map = build_min_group_map(
                 group_sizes, threshold, self.min_group_name, combine_nan
             )
@@ -1306,8 +1312,16 @@ class BaseEncoder(BaseEstimator):
     def _apply_min_group_lumping(self, X: pd.DataFrame) -> None:
         """Fold the labels of `X` into their lumped groups, in place."""
         for col, lumping_map in self.min_group_lumping_.items():
-            # normalize None to NaN so both spellings of missing share one group
-            X[col] = X[col].fillna(np.nan).map(lumping_map).fillna(X[col])
+            # normalize None and pd.NA to np.nan so all missing spellings share one group
+            normalized = self._normalize_for_lumping(X[col])
+            lookup = pd.Series(
+                list(lumping_map.values()),
+                index=pd.Index(list(lumping_map.keys()), dtype=object, tupleize_cols=False),
+                dtype=object,
+            )
+            mapped = normalized.map(lookup)
+            X[col] = mapped.where(mapped.notna(), normalized)
+
     def _apply_composite_cols(self, X: pd.DataFrame) -> pd.DataFrame:
         """Validate composite_cols and append one synthetic '|'-joined column per group.
 
