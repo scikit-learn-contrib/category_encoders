@@ -202,6 +202,7 @@ class MEstimateEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         mapping = {}
 
         # Calculate global statistics
+        y = util.prepare_target_for_sum(y)
         self._sum = y.sum()
         self._count = y.count()
         prior = self._sum / self._count
@@ -211,6 +212,9 @@ class MEstimateEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
             values = switch.get('mapping')
             # Calculate sum and count of the target for each unique value in the feature col
             stats = y.groupby(X[col]).agg(['sum', 'count'])  # Count of x_{i,+} and x_i
+
+            if y.dtype == object:
+                stats['sum'] = stats['sum'].astype(float)
 
             # Calculate the m-probability estimate
             estimate = (stats['sum'] + prior * self.m) / (stats['count'] + self.m)

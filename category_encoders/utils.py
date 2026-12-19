@@ -711,6 +711,19 @@ def restore_decoded_dtype(values: pd.Series, dtype) -> pd.Series:
     return values.astype(dtype)
 
 
+def prepare_target_for_sum(y: pd.Series) -> pd.Series:
+    """Widen low-precision targets before computing global and per-category sums."""
+    if y.dtype.kind in 'iu' and len(y):
+        # Use Python integers only if a grouped sum could overflow int64.
+        # Converting first to float would round individual large targets.
+        largest = max(abs(int(y.min())), abs(int(y.max())))
+        if largest * len(y) > np.iinfo(np.int64).max:
+            return y.astype(object)
+    elif y.dtype.kind == 'f' and y.dtype.itemsize < 8:
+        return y.astype(float)
+    return y
+
+
 def fit_category_target_map(series: pd.Series, y: pd.Series) -> pd.DataFrame:
     """Build the per-category ``sum``/``count`` target statistics of one column.
 
