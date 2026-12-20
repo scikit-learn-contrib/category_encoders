@@ -1,8 +1,7 @@
 """Tests for the HashingEncoder."""
 import hashlib
-import math
-import multiprocessing
 from unittest import TestCase
+from unittest.mock import patch
 
 import category_encoders as encoders
 import numpy as np
@@ -174,15 +173,10 @@ class TestHashingHardening(TestCase):
         self.assertEqual(encoder.handle_unknown, 'does not apply')
         self.assertEqual(encoder.handle_missing, 'does not apply')
 
-    def test_max_process_ladder_clamps_auto_selection(self):
-        """max_process=0 auto-selects a worker count clamped to [1, 128].
-
-        Covers the auto-selection ladder in __init__ (the non-Windows branch
-        with its lower and upper clamps) and passes an explicit value through.
-        """
-        expected = min(max(int(math.ceil(multiprocessing.cpu_count() / 2)), 1), 128)
-        self.assertEqual(expected, encoders.HashingEncoder().max_process)
+    def test_max_process_keeps_explicit_limits(self):
+        """Both endpoints of the valid worker range bypass automatic selection."""
         self.assertEqual(1, encoders.HashingEncoder(max_process=1).max_process)
+        self.assertEqual(127, encoders.HashingEncoder(max_process=127).max_process)
 
     def test_parallel_path_matches_single_process_result(self):
         """The ProcessPoolExecutor path hashes identically to the single-process path."""
@@ -197,8 +191,6 @@ class TestHashingHardening(TestCase):
         Covers the platform branches of the __init__ ladder that a Linux host
         cannot reach naturally.
         """
-        from unittest.mock import patch
-
         with (
             patch('category_encoders.hashing.platform.system', return_value='Windows'),
             patch('category_encoders.hashing.multiprocessing.cpu_count', return_value=8),
@@ -262,8 +254,6 @@ def test_default_constructor_attributes():
     assert enc.max_sample == 0
     assert enc.n_components == 8
     assert enc.hash_method == 'md5'
-    expected_max_process = min(max(int(math.ceil(multiprocessing.cpu_count() / 2)), 1), 128)
-    assert enc.max_process == expected_max_process
 
 
 def test_pooling_params_are_stored():
@@ -275,12 +265,17 @@ def test_pooling_params_are_stored():
     assert enc.combine_min_nan_groups is True
 
 
-def test_max_process_above_limit_recomputes_from_cpu_count():
-    # 128 is outside the accepted range(1, 128), so the encoder must fall back
-    # to half the logical CPU count rather than accepting the passed value.
-    enc = encoders.HashingEncoder(max_process=128)
-    expected = min(max(int(math.ceil(multiprocessing.cpu_count() / 2)), 1), 128)
-    assert enc.max_process == expected
+@pytest.mark.parametrize(
+    ('system', 'cpu_count', 'expected'), [('Windows', 8, 1), ('Linux', 8, 4), ('Linux', 7, 4)]
+)
+def test_auto_max_process(system, cpu_count, expected):
+    """The default and an out-of-range worker count use the same platform rules."""
+    with (
+        patch('category_encoders.hashing.platform.system', return_value=system),
+        patch('category_encoders.hashing.multiprocessing.cpu_count', return_value=cpu_count),
+    ):
+        assert encoders.HashingEncoder().max_process == expected
+        assert encoders.HashingEncoder(max_process=128).max_process == expected
 
 
 def test_transform_before_fit_exact_message():
