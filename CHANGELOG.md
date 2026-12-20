@@ -22,6 +22,9 @@ Unreleased
   input order, so it no longer matched ``get_feature_names_out``, and with
   ``return_df=False`` the columns of the numpy result silently changed places.
 
+* Fix: after fitting on a DataFrame, ``transform`` now applies the fitted column
+  names to a list of lists, just as it does for a two-dimensional NumPy array.
+
 * Fix: with ``randomized=True`` and an integer seed, ``GLMMEncoder``,
   ``JamesSteinEncoder``, ``MEstimateEncoder`` and ``WOEEncoder`` now draw
   fresh noise for each column. Previously every column received the same

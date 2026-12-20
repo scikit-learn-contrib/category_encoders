@@ -1129,6 +1129,8 @@ class BaseEncoder(BaseEstimator):
         # ndarray and scipy sparse input expose .shape; flat lists and 1-d arrays
         # become a single column and keep their historical (nameless) behavior
         shape = getattr(X, 'shape', None)
+        if isinstance(X, list) and X and isinstance(X[0], list):
+            shape = np.asarray(X, dtype=object).shape
         if shape is None or len(shape) != 2:
             return None
         if shape[1] != self.n_features_in_:
