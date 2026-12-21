@@ -8,6 +8,11 @@ Unreleased
   corrupting target statistics, adding spurious ``c_nan`` columns, and
   float-mangling retained integer labels.
 
+* Fix: ``SumEncoder``, ``HelmertEncoder``, ``BackwardDifferenceEncoder`` and
+  ``PolynomialEncoder`` with ``handle_unknown="indicator"`` now keep the unknown
+  indicator column when the fitted column has a single category. Before, the
+  column encoded to zero columns, so known and unknown values looked the same.
+
 * Fix: ``inverse_transform`` across ``OrdinalEncoder``, ``OneHotEncoder``,
   ``BaseNEncoder``, ``BinaryEncoder``, ``GrayEncoder``, and ``RankHotEncoder``
   no longer raises on non-nullable integer columns or coerces ``NaN`` to
@@ -17,10 +22,19 @@ Unreleased
   missing group for nullable string and boolean columns. Missing rows
   could previously return NaN with ``handle_missing="value"``.
 
+* Fix: fitting with ``composite_cols`` no longer appends the composite (and,
+  with ``keep_components``, member) column names to the list passed as
+  ``cols``. Reusing that list for another encoder used to fail with
+  ``X does not contain the columns listed in cols: ['a|b']``, and so did a
+  refit after ``set_params(composite_cols=None)``.
+
 * Fix: ``transform`` on a DataFrame that holds the fitted columns in another
   order now returns them in the fitted order. Before, the output followed the
   input order, so it no longer matched ``get_feature_names_out``, and with
   ``return_df=False`` the columns of the numpy result silently changed places.
+
+* Fix: after fitting on a DataFrame, ``transform`` now applies the fitted column
+  names to a list of lists, just as it does for a two-dimensional NumPy array.
 
 * Fix: with ``randomized=True`` and an integer seed, ``GLMMEncoder``,
   ``JamesSteinEncoder``, ``MEstimateEncoder`` and ``WOEEncoder`` now draw
@@ -42,6 +56,10 @@ Unreleased
 * Fix: ``MultiHotEncoder`` matches integer items when the column arrives as
   float (for example after a missing value upcast it). ``1.0`` used to become
   the item ``'1.0'`` instead of ``'1'``, so every row was treated as unknown.
+
+* Fix: ``OrdinalEncoder`` keeps large integer labels distinct when fitting
+  with missing values. A label seen during fitting could be encoded as
+  unknown after rounding to float64.
 
 * Fix: ``LeaveOneOutEncoder`` and ``CatBoostEncoder`` keep large integer
   categories distinct when the column also contains missing values. Rounding
@@ -120,6 +138,10 @@ Unreleased
   only ran when ``handle_unknown='value'``, so ``'return_nan'`` and ``'error'``
   leaked ``CategoricalDtype`` columns on clean data and raised ``TypeError``
   when filling unseen missing values.
+
+* Fix: ``TargetEncoder`` preserves integer column labels when looking up
+  dictionary hierarchies. Fitting on NumPy arrays or DataFrames with integer
+  column names previously raised ``KeyError``.
 
 v.2.13.0
 ========
