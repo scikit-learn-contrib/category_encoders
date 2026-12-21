@@ -795,6 +795,25 @@ class TestEncoders(TestCase):
                 )
                 self.assertEqual(list(enc.feature_dtypes_in_[1].categories), ['x', 'y', 'z'])
 
+    def test_transform_list_of_rows_after_dataframe_fit(self):
+        """List rows use the fitted names and categorical dtype just like a 2-D array."""
+        df = pd.DataFrame({'city': pd.Categorical(['a', 'b', 'a', 'b']), 'number': [1, 2, 3, 4]})
+        rows = [['a', 5], ['new', 6], [None, 7]]
+        for encoder in (encoders.OneHotEncoder, encoders.TargetEncoder, encoders.SummaryEncoder):
+            with self.subTest(encoder=encoder.__name__):
+                enc = encoder().fit(df, [0, 1, 0, 1])
+                pd.testing.assert_frame_equal(
+                    enc.transform(rows), enc.transform(pd.DataFrame(rows, columns=df.columns))
+                )
+                with self.assertRaisesRegex(ValueError, 'Unexpected input dimension 3, expected 2'):
+                    enc.transform([['a', 5, 6]])
+
+    def test_transform_list_of_rows_with_reversed_integer_names(self):
+        """Positional labels must not silently select the wrong column."""
+        df = pd.DataFrame({1: ['a', 'b', 'a'], 0: [1, 2, 3]})
+        enc = encoders.OrdinalEncoder(cols=[1]).fit(df)
+        pd.testing.assert_frame_equal(enc.transform(df.to_numpy().tolist()), enc.transform(df))
+
     def test_transform_ndarray_preserves_unknown_categorical_error(self):
         """Unseen categorical values must reach the fitted unknown policy for array input."""
         encoder = encoders.OrdinalEncoder(handle_unknown='error').fit(
