@@ -52,7 +52,8 @@ Unreleased
   contrast encoders assemble the ``transform`` output with a single concat
   instead of copying the growing frame once per encoded column. Encoding a
   column together with one named like its output (``a`` and ``a_0``) no longer
-  raises.
+  raises, but if ``a_0`` comes before ``a`` in ``cols``, ``inverse_transform``
+  raises ``ValueError``.
 
 * Fix: ``SummaryEncoder.drop_cols`` lists each dropped column once. It used
   to repeat a column for every quantile and kept growing on each refit. A bad
