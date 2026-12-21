@@ -409,3 +409,11 @@ def test_basen_encode_golden_values_base3():
     out = enc.fit_transform(X)
     expected = pd.DataFrame({'x_0': [0, 0, 1, 1], 'x_1': [1, 2, 0, 1]})
     pd.testing.assert_frame_equal(out.reset_index(drop=True), expected, check_dtype=False)
+
+
+@pytest.mark.parametrize('base', [0, -2, 2.5, 'a', None, True])
+def test_invalid_base_raises(base):
+    """Fractional/non-integer base silently produced non-base-N digits."""
+    train = pd.DataFrame({'a': ['x', 'y', 'z'] * 4})
+    with pytest.raises(ValueError, match="'base' must be a positive integer"):
+        encoders.BaseNEncoder(cols=['a'], base=base).fit(train)
