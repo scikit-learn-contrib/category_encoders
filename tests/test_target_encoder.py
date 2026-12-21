@@ -356,17 +356,25 @@ class TestTargetEncoder(TestCase):
         self.assertAlmostEqual(0.5, values[8], delta=1e-4)
         self.assertAlmostEqual(0.3172, values[12], delta=1e-4)
 
+    def test_hierarchy_integer_column(self):
+        """Use the original integer label for both the input and the hierarchy."""
+        values = np.array(list('abcd')).reshape(-1, 1)
+        groups = {'north': ('a', 'b'), 'south': ('c', 'd')}
+        low = 0.25 / (1 + np.exp(1))
+        for col, X in [(0, values), (42, pd.DataFrame(values, columns=[42]))]:
+            with self.subTest(col=col):
+                enc = encoders.TargetEncoder(
+                    cols=[col], hierarchy={col: groups}, min_samples_leaf=1, smoothing=1
+                )
+                result = enc.fit_transform(X, [0, 0, 1, 1])
+                np.testing.assert_allclose(result[col], [low, low, 1 - low, 1 - low])
+
     def test_hierarchy_error(self):
         """Test that an error is raised when the hierarchy dictionary is invalid."""
-        hierarchical_map = {'Plant': {'Flower': {'Rose': ('Pink', 'Yellow', 'Red')}, 'Tree': 'Ash'}}
-        with self.assertRaises(ValueError):
-            encoders.TargetEncoder(
-                verbose=1,
-                smoothing=2,
-                min_samples_leaf=2,
-                hierarchy=hierarchical_map,
-                cols=['Plant'],
-            )
+        groups = {'Flower': {'Rose': ('Pink', 'Yellow', 'Red')}, 'Tree': 'Ash'}
+        for col in ['Plant', 0]:
+            with self.subTest(col=col), self.assertRaises(ValueError):
+                encoders.TargetEncoder(hierarchy={col: groups}, cols=[col])
 
     def test_trivial_hierarchy(self):
         """Test that a trivial hierarchy works."""

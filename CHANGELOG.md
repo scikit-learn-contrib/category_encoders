@@ -121,6 +121,10 @@ Unreleased
   leaked ``CategoricalDtype`` columns on clean data and raised ``TypeError``
   when filling unseen missing values.
 
+* Fix: ``TargetEncoder`` preserves integer column labels when looking up
+  dictionary hierarchies. Fitting on NumPy arrays or DataFrames with integer
+  column names previously raised ``KeyError``.
+
 v.2.13.0
 ========
 
