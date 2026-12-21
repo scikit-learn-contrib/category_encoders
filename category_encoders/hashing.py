@@ -256,7 +256,9 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         result = np.zeros((np_df.shape[0], N), dtype='int')
         for i, row in enumerate(np_df):
             for val in row:
-                if val is not None:
+                # Skip every missing scalar. None, np.nan and pd.NA must share
+                # one encoding; a sequence is a real value (pd.isna returns an array).
+                if not (pd.api.types.is_scalar(val) and pd.isna(val)):
                     hasher = hasher_constructor()
                     # Computes an integer index from the hasher digest. The endianness is
                     # "big" as the code used to read:

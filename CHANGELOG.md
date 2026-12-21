@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: ``HashingEncoder`` leaves ``None``, ``np.nan`` and ``pd.NA`` unhashed,
+  so a missing value no longer depends on which pandas sentinel produced it.
+  ``np.nan`` used to be hashed as the string ``"nan"`` and ``pd.NA`` as
+  ``"<NA>"``, while ``None`` was an all-zero row (#653).
+
 * Fix: ``BaseEncoder`` ``min_group_size`` lumping now handles nullable numeric
   dtypes (``Int64``, ``UInt64``, ``Float64``) containing ``pd.NA``. Previously
   ``.fillna(np.nan)`` left ``pd.NA`` unmapped during lumping, so missing rows

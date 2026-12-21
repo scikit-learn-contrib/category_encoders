@@ -360,3 +360,29 @@ def test_hashed_columns_do_not_duplicate_passthrough_labels(max_process):
     assert list(result.columns) == ['col_0#', 'col_1', 'col_0']
     assert_array_equal(encoder.get_feature_names_out(), result.columns)
     assert_frame_equal(encoder.transform(df), result)
+
+
+@pytest.mark.parametrize('max_process', [1, 2])
+def test_missing_sentinels_match_none(max_process):
+    """None, np.nan and pd.NA stay unhashed and distinct from the string 'nan'.
+
+    hash_chunk used to skip only None, so np.nan was hashed as 'nan' and
+    pd.NA as '<NA>'. A real category named 'nan' must still get its own bucket.
+    """
+    encoder = encoders.HashingEncoder(cols=['city'], n_components=8, max_process=max_process)
+    none_frame = pd.DataFrame({'city': pd.Series(['Paris', None], dtype=object)})
+    encoder.fit(none_frame)
+    none_out = encoder.transform(none_frame)
+    assert none_out.iloc[1].tolist() == [0] * 8
+
+    for missing in (np.nan, pd.NA):
+        frame = pd.DataFrame({'city': pd.Series(['Paris', missing], dtype=object)})
+        assert_frame_equal(encoder.transform(frame), none_out)
+
+    string_na = pd.DataFrame({'city': pd.Series(['Paris', pd.NA], dtype='string')})
+    assert_frame_equal(encoder.transform(string_na), none_out)
+
+    literal = encoder.transform(pd.DataFrame({'city': ['Paris', 'nan']}))
+    assert literal.iloc[1].tolist() != none_out.iloc[1].tolist()
+    assert int(literal.iloc[1].sum()) == 1
+    assert_array_equal(literal.iloc[0].to_numpy(), none_out.iloc[0].to_numpy())
