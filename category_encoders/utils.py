@@ -652,9 +652,10 @@ def normalize_missing(values: pd.Series | pd.Index) -> pd.Series | pd.Index:
         if not new_index.is_unique and len(set(non_null)) == len(non_null):
             new_index = pd.Index(cleaned, dtype=object)
         return new_index
-    # Mapping nullable integers with missing rows can pass through float64
-    # on pandas 2, or leave pd.NA unmatched by the fitted NaN key on pandas 3.
-    if values.dtype.kind in 'iu' and values.hasnans:
+    # Nullable dtypes can leave pd.NA unmatched by the fitted NaN key.
+    # Mapping nullable integers directly can also round large IDs on pandas 2.
+    uses_pd_na = getattr(values.dtype, 'na_value', None) is pd.NA
+    if (values.dtype.kind in 'iu' or uses_pd_na) and values.hasnans:
         values = values.astype(object)
     if values.dtype == object:
         return values.mask(values.isna(), np.nan)
@@ -991,6 +992,7 @@ class BaseEncoder(BaseEstimator):
         if 'cols' in params:
             self.use_default_cols = self.cols is None
             self.use_all_cols = isinstance(self.cols, str) and self.cols.lower() == 'all'
+            self._composite_added_cols = []
         return self
 
     def fit(self, X: X_type, y: y_type | None = None, **kwargs):
@@ -1166,6 +1168,8 @@ class BaseEncoder(BaseEstimator):
         # ndarray and scipy sparse input expose .shape; flat lists and 1-d arrays
         # become a single column and keep their historical (nameless) behavior
         shape = getattr(X, 'shape', None)
+        if isinstance(X, list) and X and isinstance(X[0], list):
+            shape = np.asarray(X, dtype=object).shape
         if shape is None or len(shape) != 2:
             return None
         if shape[1] != self.n_features_in_:
@@ -1176,22 +1180,23 @@ class BaseEncoder(BaseEstimator):
         return self.feature_names_in_
 
     def _restore_fitted_order(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Put a frame that holds exactly the fitted columns back in the fitted order.
+        """Put a frame that holds the fitted columns back in the fitted order.
 
         Without this the output follows the input order, so it no longer matches
         get_feature_names_out, and with return_df=False the columns of the numpy
-        result silently swap places.
+        result silently swap places. Extra pass-through columns (GH #367) are not
+        part of the fit, so they keep their input order after the fitted columns.
         """
         fitted = getattr(self, 'feature_names_in_', None)
-        if (
-            fitted is not None
-            and df.columns.is_unique
-            and len(df.columns) == len(fitted)
-            and list(df.columns) != list(fitted)
-            and set(df.columns) == set(fitted)
-        ):
-            return df[fitted]
-        return df
+        if fitted is None or not df.columns.is_unique:
+            return df
+        if list(df.columns) == list(fitted):
+            return df
+        fitted_set = set(fitted)
+        if not fitted_set.issubset(df.columns):
+            return df
+        extra = [col for col in df.columns if col not in fitted_set]
+        return df[list(fitted) + extra]
 
     def _restore_fitted_dtypes(self, df: pd.DataFrame) -> pd.DataFrame:
         """Restore the fitted dtypes on a positionally re-attached frame (GH #406).
@@ -1284,7 +1289,10 @@ class BaseEncoder(BaseEstimator):
         elif self.use_default_cols:
             self.cols = get_categorical_cols(X)
         else:
-            self.cols = convert_cols_to_list(self.cols)
+            # build a new list, so the caller's list is never touched, and leave out
+            # the columns a previous fit appended for composite_cols
+            added = getattr(self, '_composite_added_cols', [])
+            self.cols = [col for col in convert_cols_to_list(self.cols) if col not in added]
 
     def _validate_min_group_params(self) -> None:
         """Raise ValueError when the min_group_size lumping parameters conflict."""
@@ -1303,6 +1311,12 @@ class BaseEncoder(BaseEstimator):
                 "Cannot have `handle_missing` == 'return_nan' and "
                 "'combine_min_nan_groups' == 'force'."
             )
+
+    @staticmethod
+    def _normalize_for_lumping(values: pd.Series) -> pd.Series:
+        """Cast to object with canonical np.nan missing markers for lumping."""
+        normalized = values.astype(object)
+        return normalized.mask(normalized.isna(), np.nan)
 
     def _fit_min_group_lumping(self, X: pd.DataFrame) -> dict[str, dict]:
         """Learn per-column lumping maps from min_group_size / min_group_name.
@@ -1331,8 +1345,8 @@ class BaseEncoder(BaseEstimator):
 
         lumping = {}
         for col in self.cols:
-            # normalize None to NaN so both spellings of missing share one group
-            group_sizes = X[col].fillna(np.nan).value_counts(dropna=False)
+            # normalize None and pd.NA to np.nan so all missing spellings share one group
+            group_sizes = self._normalize_for_lumping(X[col]).value_counts(dropna=False)
             _, lumping_map = build_min_group_map(
                 group_sizes, threshold, self.min_group_name, combine_nan
             )
@@ -1343,8 +1357,16 @@ class BaseEncoder(BaseEstimator):
     def _apply_min_group_lumping(self, X: pd.DataFrame) -> None:
         """Fold the labels of `X` into their lumped groups, in place."""
         for col, lumping_map in self.min_group_lumping_.items():
-            # normalize None to NaN so both spellings of missing share one group
-            X[col] = X[col].fillna(np.nan).map(lumping_map).fillna(X[col])
+            # normalize None and pd.NA to np.nan so all missing spellings share one group
+            normalized = self._normalize_for_lumping(X[col])
+            lookup = pd.Series(
+                list(lumping_map.values()),
+                index=pd.Index(list(lumping_map.keys()), dtype=object, tupleize_cols=False),
+                dtype=object,
+            )
+            mapped = normalized.map(lookup)
+            X[col] = mapped.where(mapped.notna(), normalized)
+
     def _apply_composite_cols(self, X: pd.DataFrame) -> pd.DataFrame:
         """Validate composite_cols and append one synthetic '|'-joined column per group.
 
@@ -1354,6 +1376,7 @@ class BaseEncoder(BaseEstimator):
         Returns a new frame; the caller's X is never mutated.
         """
         self.composite_members_ = {}
+        self._composite_added_cols = []
         if not self.composite_cols:
             return X
 
@@ -1370,14 +1393,14 @@ class BaseEncoder(BaseEstimator):
             self.composite_members_[name] = tuple(group)
 
         X = pd.concat([X, pd.DataFrame(composites, index=X.index)], axis=1)
-        for name in composites:
-            if name not in self.cols:
-                self.cols.append(name)
+        added = [name for name in composites if name not in self.cols]
         if self.keep_components:
             for group in self.composite_members_.values():
                 for member in group:
-                    if member not in self.cols:
-                        self.cols.append(member)
+                    if member not in self.cols and member not in added:
+                        added.append(member)
+        self.cols = [*self.cols, *added]
+        self._composite_added_cols = added
         return X
 
     def _validate_composite_cols(self, X: pd.DataFrame) -> list[tuple[str, ...]]:

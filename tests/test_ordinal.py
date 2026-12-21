@@ -648,6 +648,19 @@ class TestOrdinalLargeIntegerCategories(TestCase):
         restored = encoder.inverse_transform(encoder.fit_transform(df))
         self.assertEqual(labels, restored['x'].tolist())
 
+    def test_large_integer_categories_with_missing_values_at_fit(self):
+        """A missing row must not turn a fitted integer label into an unknown category."""
+        cases = [('Int64', 2**53), ('UInt64', 2**63), (object, 2**60), ('category', 2**60)]
+        for dtype, first in cases:
+            with self.subTest(dtype=dtype):
+                missing = np.nan if dtype is object else pd.NA
+                labels = pd.Series([first, missing, first + 1, first], dtype=dtype)
+                df = pd.DataFrame({'x': labels})
+                encoder = encoders.OrdinalEncoder(cols=['x'])
+                encoded = encoder.fit_transform(df)
+                self.assertEqual([1, 3, 2, 1], encoded['x'].tolist())
+                pd.testing.assert_frame_equal(encoder.inverse_transform(encoded), df)
+
     def test_transform_time_missing_uses_sentinel_code(self):
         """A transform-time missing value maps to the missing sentinel code."""
         labels = [2**60 + 1, 2**60 + 2]
