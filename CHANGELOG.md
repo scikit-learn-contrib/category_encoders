@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``WOEEncoder`` and ``JamesSteinEncoder(model='binary')`` now widen
+  low-precision floating targets before counting positives. With ``float16``
+  labels, rounding or overflow could produce incorrect log odds or NaNs.
+
 * Fix: ``MEstimateEncoder`` now widens low-precision floating targets and
   integer targets at risk of overflow before summing. Overflow could produce
   infinite encodings or reverse the sign of a category estimate.

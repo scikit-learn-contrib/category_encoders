@@ -392,6 +392,7 @@ class JamesSteinEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         mapping = {}
 
         # Calculate global statistics
+        y = util.prepare_target_for_sum(y)
         global_sum = y.sum()
         global_count = y.count()
 
