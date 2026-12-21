@@ -1,10 +1,21 @@
 Unreleased
 ==========
 
+* Fix: ``BaseEncoder`` ``min_group_size`` lumping now handles nullable numeric
+  dtypes (``Int64``, ``UInt64``, ``Float64``) containing ``pd.NA``. Previously
+  ``.fillna(np.nan)`` left ``pd.NA`` unmapped during lumping, so missing rows
+  were excluded from ``combine_min_nan_groups=True`` / ``'force'`` lumping,
+  corrupting target statistics, adding spurious ``c_nan`` columns, and
+  float-mangling retained integer labels.
+
 * Fix: ``inverse_transform`` across ``OrdinalEncoder``, ``OneHotEncoder``,
   ``BaseNEncoder``, ``BinaryEncoder``, ``GrayEncoder``, and ``RankHotEncoder``
   no longer raises on non-nullable integer columns or coerces ``NaN`` to
   ``True`` on non-nullable ``bool`` columns when unmapped rows decode to ``NaN``.
+
+* Fix: ``LeaveOneOutEncoder`` and ``CatBoostEncoder`` now use the fitted
+  missing group for nullable string and boolean columns. Missing rows
+  could previously return NaN with ``handle_missing="value"``.
 
 * Fix: fitting with ``composite_cols`` no longer appends the composite (and,
   with ``keep_components``, member) column names to the list passed as
@@ -109,6 +120,12 @@ Unreleased
 * Fix: ``HashingEncoder`` no longer emits duplicate column labels when a
   passthrough column is named like a hash bucket (e.g. ``col_0``); generated
   names get a ``#`` suffix as needed and passthrough columns keep their labels.
+
+* Fix: ``CatBoostEncoder.transform`` now casts ``CategoricalDtype`` inputs to
+  numeric output under all ``handle_unknown`` strategies. Previously, casting
+  only ran when ``handle_unknown='value'``, so ``'return_nan'`` and ``'error'``
+  leaked ``CategoricalDtype`` columns on clean data and raised ``TypeError``
+  when filling unseen missing values.
 
 v.2.13.0
 ========
