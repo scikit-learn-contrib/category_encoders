@@ -761,6 +761,31 @@ class TestEncoders(TestCase):
                 pd.testing.assert_frame_equal(obtained, expected)
                 self.assertEqual(list(obtained.columns), list(enc.get_feature_names_out()))
 
+    def test_transform_reordered_dataframe_with_passthrough_column(self):
+        """A reordered frame that also carries a pass-through column encodes like the original.
+
+        The fitted columns keep the fitted order and the pass-through column
+        follows them, so the output still starts with get_feature_names_out.
+        """
+        X = pd.DataFrame(
+            {
+                'a': ['x', 'y', 'z', 'x', 'y', 'z'],
+                'b': ['p', 'q', 'p', 'q', 'p', 'q'],
+                'num': [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            }
+        )
+        y_local = pd.Series([1, 0, 1, 0, 1, 0])
+        X_extra = X.assign(extra=[10, 20, 30, 40, 50, 60])
+        reordered = X_extra[['b', 'extra', 'num', 'a']]
+        for encoder_name in encoders.__all__:
+            with self.subTest(encoder_name=encoder_name):
+                enc = getattr(encoders, encoder_name)(cols=['a', 'b']).fit(X, y_local)
+                expected = enc.transform(X_extra)
+                obtained = enc.transform(reordered)
+                pd.testing.assert_frame_equal(obtained, expected)
+                names = list(enc.get_feature_names_out())
+                self.assertEqual(list(obtained.columns)[: len(names)], names)
+
     def test_transform_ndarray_matches_dataframe_after_dataframe_fit(self):
         """Fit on a DataFrame, then transform(ndarray) equals transform(DataFrame) (GH #406)."""
         df = pd.DataFrame(
@@ -794,6 +819,25 @@ class TestEncoders(TestCase):
                     enc.transform(queries.to_numpy()), enc.transform(queries), check_dtype=False
                 )
                 self.assertEqual(list(enc.feature_dtypes_in_[1].categories), ['x', 'y', 'z'])
+
+    def test_transform_list_of_rows_after_dataframe_fit(self):
+        """List rows use the fitted names and categorical dtype just like a 2-D array."""
+        df = pd.DataFrame({'city': pd.Categorical(['a', 'b', 'a', 'b']), 'number': [1, 2, 3, 4]})
+        rows = [['a', 5], ['new', 6], [None, 7]]
+        for encoder in (encoders.OneHotEncoder, encoders.TargetEncoder, encoders.SummaryEncoder):
+            with self.subTest(encoder=encoder.__name__):
+                enc = encoder().fit(df, [0, 1, 0, 1])
+                pd.testing.assert_frame_equal(
+                    enc.transform(rows), enc.transform(pd.DataFrame(rows, columns=df.columns))
+                )
+                with self.assertRaisesRegex(ValueError, 'Unexpected input dimension 3, expected 2'):
+                    enc.transform([['a', 5, 6]])
+
+    def test_transform_list_of_rows_with_reversed_integer_names(self):
+        """Positional labels must not silently select the wrong column."""
+        df = pd.DataFrame({1: ['a', 'b', 'a'], 0: [1, 2, 3]})
+        enc = encoders.OrdinalEncoder(cols=[1]).fit(df)
+        pd.testing.assert_frame_equal(enc.transform(df.to_numpy().tolist()), enc.transform(df))
 
     def test_transform_ndarray_preserves_unknown_categorical_error(self):
         """Unseen categorical values must reach the fitted unknown policy for array input."""
