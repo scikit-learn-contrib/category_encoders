@@ -1142,22 +1142,23 @@ class BaseEncoder(BaseEstimator):
         return self.feature_names_in_
 
     def _restore_fitted_order(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Put a frame that holds exactly the fitted columns back in the fitted order.
+        """Put a frame that holds the fitted columns back in the fitted order.
 
         Without this the output follows the input order, so it no longer matches
         get_feature_names_out, and with return_df=False the columns of the numpy
-        result silently swap places.
+        result silently swap places. Extra pass-through columns (GH #367) are not
+        part of the fit, so they keep their input order after the fitted columns.
         """
         fitted = getattr(self, 'feature_names_in_', None)
-        if (
-            fitted is not None
-            and df.columns.is_unique
-            and len(df.columns) == len(fitted)
-            and list(df.columns) != list(fitted)
-            and set(df.columns) == set(fitted)
-        ):
-            return df[fitted]
-        return df
+        if fitted is None or not df.columns.is_unique:
+            return df
+        if list(df.columns) == list(fitted):
+            return df
+        fitted_set = set(fitted)
+        if not fitted_set.issubset(df.columns):
+            return df
+        extra = [col for col in df.columns if col not in fitted_set]
+        return df[list(fitted) + extra]
 
     def _restore_fitted_dtypes(self, df: pd.DataFrame) -> pd.DataFrame:
         """Restore the fitted dtypes on a positionally re-attached frame (GH #406).
