@@ -143,6 +143,10 @@ Unreleased
   dictionary hierarchies. Fitting on NumPy arrays or DataFrames with integer
   column names previously raised ``KeyError``.
 
+* Fix: ``BaseNEncoder`` now validates ``base`` as a positive integer,
+  raising a clear ``ValueError`` for invalid values instead of failing
+  later with a cryptic error.
+
 v.2.13.0
 ========
 
