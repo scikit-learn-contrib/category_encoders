@@ -397,7 +397,12 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         nan_identity = np.nan
         categories = OrdinalEncoder._get_categories(values)
 
-        index = pd.Series(categories).fillna(nan_identity).unique()
+        # Inferring a Series from integers and NaN rounds large labels to float64
+        # before unique() can distinguish them.
+        if values.hasnans and pd.api.types.infer_dtype(categories, skipna=True) == 'integer':
+            index = pd.Index(categories, dtype=object).unique()
+        else:
+            index = pd.Series(categories).fillna(nan_identity).unique()
 
         data = pd.Series(
             index=index,
