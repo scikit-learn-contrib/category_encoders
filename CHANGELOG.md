@@ -17,6 +17,12 @@ Unreleased
   missing group for nullable string and boolean columns. Missing rows
   could previously return NaN with ``handle_missing="value"``.
 
+* Fix: fitting with ``composite_cols`` no longer appends the composite (and,
+  with ``keep_components``, member) column names to the list passed as
+  ``cols``. Reusing that list for another encoder used to fail with
+  ``X does not contain the columns listed in cols: ['a|b']``, and so did a
+  refit after ``set_params(composite_cols=None)``.
+
 * Fix: ``transform`` on a DataFrame that holds the fitted columns in another
   order now returns them in the fitted order. Before, the output followed the
   input order, so it no longer matched ``get_feature_names_out``, and with
