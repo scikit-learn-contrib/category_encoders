@@ -230,7 +230,7 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
                         for i in range(self.hierarchy_depth[switch])
                     ]
                     df = pd.DataFrame(
-                        X[str(switch)].map(inverted_hierarchy[str(switch)]).tolist(),
+                        X[switch].map(inverted_hierarchy[switch]).tolist(),
                         index=X.index,
                         columns=colnames,
                     )
@@ -363,7 +363,7 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
                 hierarchy_depth[switch] = hierarchy_check[1]
                 if not hierarchy_check[0]:
                     raise ValueError(
-                        'Hierarchy mapping contains different levels for key "' + switch + '"'
+                        f'Hierarchy mapping contains different levels for key "{switch}"'
                     )
                 inverted_hierarchy[switch] = {
                     (k if isinstance(t, tuple) else t): v
