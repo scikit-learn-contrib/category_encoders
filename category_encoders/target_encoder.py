@@ -263,8 +263,9 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         self.ordinal_encoder = self.ordinal_encoder.fit(X)
         X_ordinal = self.ordinal_encoder.transform(X)
         if inverted_hierarchy is not None:
+            # X may contain the hierarchy columns too
             self.mapping = self.fit_target_encoding(
-                pd.concat([X_ordinal, X_hier_ordinal], axis=1), y
+                pd.concat([X_ordinal[self.cols], X_hier_ordinal], axis=1), y
             )
         else:
             self.mapping = self.fit_target_encoding(X_ordinal, y)
