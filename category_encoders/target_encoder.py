@@ -374,12 +374,17 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
             inverted_hierarchy = self.hierarchy
             hierarchy_depth = {}
             for col in self.cols:
-                HIER_cols = inverted_hierarchy.columns[
-                    inverted_hierarchy.columns.str.startswith(f'HIER_{col}')
-                ].tolist()
-                HIER_levels = [int(i.replace(f'HIER_{col}_', '')) for i in HIER_cols]
-                if np.array_equal(sorted(HIER_levels), np.arange(1, max(HIER_levels) + 1)):
-                    hierarchy_depth[col] = max(HIER_levels)
+                prefix = f'HIER_{col}'
+                HIER_levels = [
+                    int(level)
+                    for name in inverted_hierarchy.columns
+                    if isinstance(name, str)
+                    for stem, _, level in [name.rpartition('_')]
+                    if stem == prefix
+                ]
+                depth = max(HIER_levels, default=0)
+                if depth and np.array_equal(sorted(HIER_levels), np.arange(1, depth + 1)):
+                    hierarchy_depth[col] = depth
                 else:
                     raise ValueError(f'Hierarchy columns are not complete for column {col}')
         elif self.hierarchy is None:
