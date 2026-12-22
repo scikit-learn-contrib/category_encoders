@@ -360,3 +360,56 @@ def test_hashed_columns_do_not_duplicate_passthrough_labels(max_process):
     assert list(result.columns) == ['col_0#', 'col_1', 'col_0']
     assert_array_equal(encoder.get_feature_names_out(), result.columns)
     assert_frame_equal(encoder.transform(df), result)
+
+
+@pytest.mark.parametrize('max_process', [1, 2])
+def test_missing_markers_map_to_all_zero_row(max_process):
+    """None, np.nan, pd.NA and pd.NaT all map to the same all-zero row (issue #653)."""
+    df = pd.DataFrame({'cat': ['a', None, np.nan, pd.NA, pd.NaT, 'b']}, dtype=object)
+
+    encoder = encoders.HashingEncoder(n_components=8, max_process=max_process)
+    out = encoder.fit_transform(df).to_numpy()
+
+    for i, marker in enumerate([None, np.nan, pd.NA, pd.NaT], start=1):
+        assert not out[i].any(), f'{marker!r} should map to an all-zero row'
+
+    # All missing markers produce the identical row
+    missing_rows = out[1:5]
+    assert (missing_rows == missing_rows[0]).all()
+
+    # Real categories are still hashed
+    assert out[0].any()
+    assert out[5].any()
+
+
+@pytest.mark.parametrize('max_process', [1, 2])
+def test_missing_markers_fit_transform_path(max_process):
+    """Missing markers map to the all-zero row on unseen data at transform time (issue #653)."""
+    train = pd.DataFrame({'cat': ['a', 'b', None, np.nan, pd.NA, pd.NaT]}, dtype=object)
+    test = pd.DataFrame({'cat': ['c', None, np.nan, pd.NA, pd.NaT]}, dtype=object)
+
+    encoder = encoders.HashingEncoder(n_components=8, max_process=max_process)
+    encoder.fit(train)
+    out = encoder.transform(test).to_numpy()
+
+    # Missing markers in unseen data still map to the all-zero row
+    for i in range(1, 5):
+        assert not out[i].any(), f'missing marker at row {i} should be all-zero'
+    assert (out[1:5] == out[1]).all()
+
+    # A seen category still hashes
+    assert out[0].any()
+
+
+@pytest.mark.parametrize('max_process', [1, 2])
+def test_nan_string_is_not_missing(max_process):
+    """The literal string 'nan' is hashed and stays distinct from real missing values."""
+    df = pd.DataFrame({'cat': ['nan', None, np.nan, pd.NA, pd.NaT]}, dtype=object)
+
+    encoder = encoders.HashingEncoder(n_components=8, max_process=max_process)
+    out = encoder.fit_transform(df).to_numpy()
+
+    assert out[0].any(), "the literal string 'nan' should be hashed"
+    for i in range(1, 5):
+        assert not out[i].any(), f'missing marker at row {i} should be all-zero'
+        assert not (out[0] == out[i]).all(), "'nan' must not equal a missing marker"
