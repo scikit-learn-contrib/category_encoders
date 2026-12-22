@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``WOEEncoder`` and ``JamesSteinEncoder(model='binary')`` no longer raise
+  ``TypeError`` on pandas 3 when the target has a pyarrow integer or floating
+  dtype, for example after ``pd.read_csv(..., dtype_backend='pyarrow')``.
+
 * Fix: ``MEstimateEncoder`` now widens low-precision floating targets and
   integer targets at risk of overflow before summing. Overflow could produce
   infinite encodings or reverse the sign of a category estimate.

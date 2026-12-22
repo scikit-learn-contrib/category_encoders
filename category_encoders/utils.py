@@ -541,6 +541,8 @@ def validate_binary_target(y: pd.Series) -> None:
         )
     if y.isna().any():
         raise ValueError('The target column y must not contain missing values.')
+    # pandas 3 cannot reduce a pyarrow-backed array through np.max/np.min
+    unique = np.asarray(unique)
     if np.max(unique) != 1:
         raise ValueError(
             'The target column y must be binary with values {0, 1}. '
