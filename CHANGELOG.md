@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: ``JamesSteinEncoder(model='binary')`` now always finds the spread of the
+  log-odds ratios between categories. The search could stop at its starting
+  point, mostly with many categories. Every category was then encoded close to
+  the mean, as if the feature had no effect.
+
 * Fix: ``MEstimateEncoder`` now widens low-precision floating targets and
   integer targets at risk of overflow before summing. Overflow could produce
   infinite encodings or reverse the sign of a category estimate.
