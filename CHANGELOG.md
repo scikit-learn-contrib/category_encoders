@@ -159,8 +159,7 @@ Unreleased
   later with a cryptic error.
 
 v.2.13.0
-========
-
+=
 * Fix: ``TargetEncoder`` rejects non-positive ``smoothing`` values during
   fitting (``smoothing=0`` degenerates the sigmoid blend weight to a hard
   threshold), and ``TargetEncoder`` and ``CountTargetEncoder`` reject
@@ -471,6 +470,13 @@ v.2.11.0
   beyond the encoded ones (GH #355 scenario, GH #367). Arraylike inputs keep the
   strict dimension check, and missing encoded columns raise a clear error naming
   them instead of a ``KeyError``.
+* Fix: Fixed issue#653 - ``HashingEncoder`` now maps all missing markers
+  (``None``, ``np.nan``, ``pd.NA``, ``pd.NaT``) to the same all-zero row,
+  detected via ``pd.isna`` before hashing. Previously only ``None`` was
+  skipped while the other markers were hashed as ordinary values, and a
+  literal ``'nan'`` string was indistinguishable from ``np.nan``. The
+  literal string ``'nan'`` continues to hash normally.
+
 * Fix: ``GrayEncoder.inverse_transform`` now recovers the original categories.
   Previously it inherited the positional base-N decoder from ``BaseNEncoder``,
   which cannot invert a Gray code (consecutive code words differ by a single

@@ -256,7 +256,11 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         result = np.zeros((np_df.shape[0], N), dtype='int')
         for i, row in enumerate(np_df):
             for val in row:
-                if val is not None:
+                # All missing markers (None, np.nan, pd.NA, pd.NaT) map to the
+                # all-zero row instead of being hashed as ordinary values
+                # (issue #653). A literal 'nan' string is not missing and is
+                # still hashed normally.
+                if not pd.isna(val):
                     hasher = hasher_constructor()
                     # Computes an integer index from the hasher digest. The endianness is
                     # "big" as the code used to read:
