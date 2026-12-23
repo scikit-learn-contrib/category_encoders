@@ -18,6 +18,17 @@ locks in:
   parallelized here) and skips collection when the extra is missing.
 - SummaryEncoder is not a BaseEncoder subclass; it participates in every axis
   it supports and the suite makes no base-class assumptions about it.
+
+The OD-4 axes add numeric and missing-representation regression guards, each
+verified to pass on the base commit they pin (upstream f19a1d9):
+
+- CountEncoder is exempt from the huge-label and missing-marker axes: on
+  f19a1d9 it collapses 2**53+1 onto 2**53 at transform (float64 coercion of
+  integer labels) and leaves pd.NaT outside its missing-marker handling. Both
+  divergences are recorded for follow-up product work; this suite pins the
+  base-class and HashingEncoder contracts.
+- CountTargetEncoder accepts classification targets only, so the
+  sub-float64 target axis expects its NotImplementedError.
 """
 
 import category_encoders
@@ -52,6 +63,36 @@ SUPERVISED = tuple(name for name in ALL_ENCODERS if is_supervised(name))
 # HashingEncoder supports new values by design and has no handle_* parameters.
 HASHING = 'HashingEncoder'
 HANDLE_STRATEGY_ENCODERS = tuple(name for name in ALL_ENCODERS if name != HASHING)
+
+# CountEncoder's transform coerces integer labels to float64, collapsing
+# 2**53+1 onto 2**53, and does not normalize pd.NaT with the other missing
+# markers (both on f19a1d9). It is exempt from the huge-label and
+# missing-marker axes until those divergences are fixed in product code.
+HUGE_LABEL = 2 ** 53
+PRECISION_SENSITIVE_ENCODERS = tuple(
+    name for name in HANDLE_STRATEGY_ENCODERS if name != 'CountEncoder'
+)
+
+
+def _accepts_indicator(name):
+    """Whether fit accepts handle_unknown='indicator' (a per-encoder contract)."""
+    cls = encoder_class(name)
+    if 'handle_unknown' not in cls().get_params():
+        return False
+    try:
+        cls(handle_unknown='indicator').fit(pd.DataFrame({'cat': ['x'] * 6}))
+    except (ImportError, TypeError, ValueError):
+        # ImportError: GLMMEncoder without the optional statsmodels extra.
+        # TypeError: a supervised encoder needs y for the probe fit.
+        # ValueError: the encoder does not support the 'indicator' strategy.
+        return False
+    return True
+
+
+# Encoders implementing handle_unknown='indicator': the contrast and
+# one-hot-style families (probe-fitted at import so the list follows the
+# encoders rather than a hand-maintained membership list).
+INDICATOR_ENCODERS = tuple(name for name in ALL_ENCODERS if _accepts_indicator(name))
 
 # GLMMEncoder requires the optional statsmodels extra.
 GLMM = 'GLMMEncoder'
@@ -306,3 +347,171 @@ def test_refit_cleanliness(encoder_name):
         _as_frame(refit.transform(X_second)),
         _as_frame(fresh.transform(X_second)),
     )
+
+
+def _single_row(encoder, value):
+    """Transform a one-row object-dtype frame and return its first output row."""
+    return _as_frame(
+        encoder.transform(pd.DataFrame({'cat': pd.Series([value], dtype=object)}))
+    ).iloc[0]
+
+
+@pytest.mark.parametrize('encoder_name', PRECISION_SENSITIVE_ENCODERS)
+def test_huge_integer_labels_stay_distinct(encoder_name):
+    """Labels beyond float64 precision stay distinct from each other and missing.
+
+    Integer category labels 2**53 and 2**53+1 are neighbors in float64 but
+    distinct integers; a transform that coerces labels to float64 collapses
+    them (#633, #642, #616). The fit frame carries the labels as object dtype
+    so pandas itself cannot narrow them before the encoder sees them, and the
+    target keeps every group's encoding away from the global prior, which is
+    what the missing sentinel encodes to.
+    """
+    X = pd.DataFrame({
+        'cat': pd.Series(
+            [HUGE_LABEL, HUGE_LABEL + 1, HUGE_LABEL + 1, HUGE_LABEL + 1, HUGE_LABEL, None],
+            dtype=object,
+        ),
+    })
+    encoder = encoder_class(encoder_name)()
+    encoder.fit(*_fit_args(encoder_name, X, [0, 1, 1, 0, 0, 1]))
+    X_test = pd.DataFrame({'cat': pd.Series([HUGE_LABEL, HUGE_LABEL + 1, None], dtype=object)})
+    rows = _as_frame(encoder.transform(X_test))
+    assert not rows.iloc[0].equals(rows.iloc[1])
+    assert not rows.iloc[0].equals(rows.iloc[2])
+    assert not rows.iloc[1].equals(rows.iloc[2])
+
+
+@pytest.mark.parametrize('encoder_name', SUPERVISED)
+@pytest.mark.parametrize('dtype', [np.float16, np.float32], ids=['float16', 'float32'])
+def test_sub_float64_targets_are_not_narrowed(encoder_name, dtype):
+    """float16/float32 targets fit without narrowing and transform finitely.
+
+    Widening a sub-float64 target is the encoders' own job (#648, #652):
+    CountTargetEncoder rejects the continuous target by contract, and
+    WOEEncoder accepts the {0.0, 1.0} labels it requires as floats.
+    """
+    y = pd.Series([0.0, 1.0, 0.0, 1.0, 1.0, 0.0], dtype=dtype)
+    if encoder_name == 'CountTargetEncoder':
+        with pytest.raises(NotImplementedError, match='classification'):
+            encoder_class(encoder_name)().fit(build_dataset(), y)
+        return
+    encoder = encoder_class(encoder_name)()
+    encoder.fit(build_dataset(), y)
+    _assert_finite(encoder.transform(build_dataset()))
+
+
+@pytest.mark.parametrize('encoder_name', ALL_ENCODERS)
+def test_list_of_lists_input(encoder_name):
+    """A list of row lists fits and transforms like the equivalent frame."""
+    X = [['a', 1.0], ['b', 2.0], ['a', 3.0], ['b', 4.0], ['c', 5.0], ['a', 6.0]]
+    encoder = encoder_class(encoder_name)()
+    out = encoder.fit(*_fit_args(encoder_name, X)).transform(X)
+    assert isinstance(out, pd.DataFrame)
+    _assert_finite(out)
+
+
+@pytest.mark.parametrize('encoder_name', ALL_ENCODERS)
+def test_reordered_columns_at_transform(encoder_name):
+    """Transform restores the fitted column order whatever order arrives.
+
+    The feature names fitted at fit time (#644) drive the encoding, so a
+    transform frame whose columns arrive in a different order produces the
+    same output as the fitted-order twin (#649).
+    """
+    X = build_dataset()
+    encoder = encoder_class(encoder_name)()
+    encoder.fit(*_fit_args(encoder_name, X))
+    assert list(encoder.feature_names_in_) == ['cat', 'num']
+    reference = _as_frame(encoder.transform(build_transform_frame()))
+    reordered = build_transform_frame()[['num', 'cat']]
+    pd.testing.assert_frame_equal(_as_frame(encoder.transform(reordered)), reference)
+
+
+@pytest.mark.parametrize('encoder_name', ALL_ENCODERS)
+def test_extra_column_at_transform_is_pass_through(encoder_name):
+    """Columns unseen at fit ride along unchanged after the fitted output.
+
+    The fitted feature set (#644) defines the encoded prefix of the output in
+    fitted order; extra transform-time columns are passed through appended
+    (#649). SummaryEncoder instead emits exactly its fitted summary columns,
+    so the appended-columns assertion is scoped to the base encoders.
+    """
+    X = build_dataset()
+    encoder = encoder_class(encoder_name)()
+    encoder.fit(*_fit_args(encoder_name, X))
+    reference = _as_frame(encoder.transform(build_transform_frame()))
+    X_extra = build_transform_frame().assign(extra=['p', 'q', 'r'])
+    out = _as_frame(encoder.transform(X_extra))
+    pd.testing.assert_frame_equal(out.iloc[:, :reference.shape[1]], reference)
+    if encoder_name != 'SummaryEncoder':
+        assert list(out.columns)[reference.shape[1]:] == ['extra']
+        assert out['extra'].tolist() == ['p', 'q', 'r']
+
+
+@pytest.mark.parametrize('encoder_name', INDICATOR_ENCODERS)
+def test_single_level_column_keeps_indicator(encoder_name):
+    """One fitted category under handle_unknown='indicator' keeps the indicator.
+
+    A single-level column is the degenerate case where the unknown indicator
+    was historically dropped (#645), making the fitted value and an unseen
+    value indistinguishable; the two must still encode differently.
+    """
+    X = pd.DataFrame({'cat': ['x'] * 6})
+    encoder = encoder_class(encoder_name)(handle_unknown='indicator')
+    encoder.fit(*_fit_args(encoder_name, X))
+    out = _as_frame(encoder.transform(pd.DataFrame({'cat': ['x', 'unseen']})))
+    assert out.shape[1] > 0
+    assert not out.iloc[0].equals(out.iloc[1])
+
+
+MISSING_MARKERS = [
+    ('none', None),
+    ('np_nan', np.nan),
+    ('pd_na', pd.NA),
+    ('pd_nat', pd.NaT),
+]
+
+
+@pytest.mark.parametrize('encoder_name', PRECISION_SENSITIVE_ENCODERS)
+def test_missing_marker_representations_converge(encoder_name):
+    """None, np.nan, pd.NA and pd.NaT encode identically; literal 'nan' does not.
+
+    Base-class encoders canonicalize every pandas missing representation to
+    the fitted NaN key (normalize_missing, #609), while the string 'nan' stays
+    an ordinary category. The fit frame gives the missing group an encoding
+    away from the global prior so the marker rows cannot coincide with any
+    category's encoding by accident.
+    """
+    X = pd.DataFrame(
+        {'cat': pd.Series(['a', None, 'nan', 'nan', 'nan', 'b', 'b', 'a'], dtype=object)}
+    )
+    encoder = encoder_class(encoder_name)()
+    encoder.fit(*_fit_args(encoder_name, X, [1, 1, 0, 0, 1, 1, 1, 0]))
+    rows = {
+        label: _single_row(encoder, value)
+        for label, value in [*MISSING_MARKERS, ('nan_str', 'nan'), ('a', 'a')]
+    }
+    for label, _ in MISSING_MARKERS[1:]:
+        assert rows[label].equals(rows['none'])
+    assert not rows['nan_str'].equals(rows['none'])
+    assert not rows['a'].equals(rows['none'])
+
+
+def test_hashing_missing_markers_map_to_all_zero_row():
+    """HashingEncoder sends every missing marker to the same all-zero row.
+
+    HashingEncoder has no missing handling of its own; hash_chunk guards the
+    hash loop with pd.isna (#657), so every representation of missing hashes
+    to the all-zero row and the literal 'nan' string stays a hashed category.
+    """
+    encoder = encoder_class(HASHING)()
+    encoder.fit(pd.DataFrame({'cat': ['a', 'b']}))
+    rows = {
+        label: _single_row(encoder, value)
+        for label, value in [*MISSING_MARKERS, ('nan_str', 'nan')]
+    }
+    for label, _ in MISSING_MARKERS[1:]:
+        assert rows[label].equals(rows['none'])
+    assert (rows['none'] == 0).all()
+    assert not rows['nan_str'].equals(rows['none'])

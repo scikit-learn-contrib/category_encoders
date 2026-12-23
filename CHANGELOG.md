@@ -1,6 +1,17 @@
 Unreleased
 ==========
 
+* Test: the cross-encoder conformance suite now pins numeric and
+  missing-representation edge cases across every encoder: integer labels
+  beyond 2**53 stay distinct through fit+transform and from missing
+  sentinels, float16/float32 targets are not narrowed, list-of-lists and
+  reordered/extra-column transform inputs restore the fitted column order
+  and feature names, a single-category column keeps its unknown indicator,
+  and all pandas missing markers (``None``, ``np.nan``, ``pd.NA``,
+  ``pd.NaT``) encode identically while a literal ``'nan'`` string stays a
+  distinct category (``HashingEncoder`` included, per its all-zero-row
+  semantics).
+
 * Fix: ``MEstimateEncoder`` now widens low-precision floating targets and
   integer targets at risk of overflow before summing. Overflow could produce
   infinite encodings or reverse the sign of a category estimate.

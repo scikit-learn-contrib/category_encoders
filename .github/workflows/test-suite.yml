@@ -7,7 +7,7 @@ on:
   push:
     branches: [ master ]
   pull_request:
-    branches: [ master, feature/od3-shared-architecture ]
+    branches: [ master, feature/od3-shared-architecture, feature/od4-hardening ]
 
 jobs:
   build:
