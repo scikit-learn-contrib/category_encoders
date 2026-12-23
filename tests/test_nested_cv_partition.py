@@ -1,6 +1,6 @@
 """Validate the test-fold partition required for out-of-fold encoding."""
 
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 import pandas as pd
@@ -67,6 +67,22 @@ def test_non_partition_cv_is_rejected(data, cv):
 
     with pytest.raises(ValueError, match='test folds must include each row exactly once'):
         wrapper.fit_transform(X, y)
+
+
+@pytest.mark.parametrize('train', [[0, 1, 11], [0, 1, -1], np.arange(12) == 11])
+def test_train_test_overlap_is_rejected_before_fitting(data, train):
+    """Even a complete test partition can leak targets into a training fold."""
+    X, y = data
+    cv = Mock()
+    cv.split.return_value = [(np.arange(6, 12), np.arange(6)), (train, np.arange(6, 12))]
+    wrapper = NestedCVWrapper(LeaveOneOutEncoder(), cv=cv)
+
+    with patch.object(
+        LeaveOneOutEncoder, 'fit', autospec=True, side_effect=LeaveOneOutEncoder.fit
+    ) as fit:
+        with pytest.raises(ValueError, match='train and test rows must be disjoint'):
+            wrapper.fit_transform(X, y)
+        fit.assert_not_called()
 
 
 def test_invalid_cv_is_rejected_before_fitting(data):
