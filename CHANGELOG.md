@@ -1,6 +1,12 @@
 Unreleased
 ==========
 
+* CI: pull requests that change files under ``category_encoders/`` or
+  ``tests/`` must now include a ``CHANGELOG.md`` entry (or carry the
+  ``no-changelog`` label for test-only changes). The check runs as a step in
+  the existing lint job; a changelog checkbox was added to the pull-request
+  template and guidance to ``CONTRIBUTING.md``.
+
 * Fix: ``LeaveOneOutEncoder`` no longer casts the target to ``float`` before
   summing, in fit and in transform. The eager cast silently rounded int64
   targets above 2**53 before any grouped sum was computed, collapsing

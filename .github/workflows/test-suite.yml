@@ -79,6 +79,9 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
+      with:
+        # Full history so the changelog check can diff against the PR merge-base.
+        fetch-depth: 0
     - name: Set up Python
       uses: actions/setup-python@v5
       with:
@@ -91,3 +94,23 @@ jobs:
     - name: Ruff
       run: |
         poetry run ruff check category_encoders
+    - name: Changelog check
+      env:
+        GH_TOKEN: ${{ github.token }}
+        NUMBER: ${{ github.event.number }}
+      run: |
+        # Require a CHANGELOG.md entry (presence, not issue refs) whenever a PR
+        # changes library or test code. Escape hatch: the 'no-changelog' label.
+        # On push events there is no PR number, so the label check is skipped.
+        BASE="origin/${{ github.base_ref }}"
+        CHANGED=$(git diff --name-only "$(git merge-base "$BASE" HEAD)")
+        if echo "$CHANGED" | grep -qE '^(category_encoders/|tests/)'; then
+          if ! echo "$CHANGED" | grep -qx 'CHANGELOG.md'; then
+            if [ -z "$NUMBER" ] || ! gh pr view "$NUMBER" --json labels -q '.labels[].name' | grep -qx 'no-changelog'; then
+              echo "Library or test files changed without a CHANGELOG.md entry."
+              echo "Add an entry under Unreleased, or apply the 'no-changelog' label for test-only PRs."
+              exit 1
+            fi
+          fi
+        fi
+
