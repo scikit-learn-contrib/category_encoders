@@ -142,11 +142,21 @@ def test_array_output_preserves_fold_means_and_row_order(data, array_input):
     np.testing.assert_array_equal(test_out, encoder.fit(features, y).transform(features))
 
 
-def test_array_output_rejects_different_features_of_equal_width():
+@pytest.mark.parametrize('return_df', [True, False])
+def test_rejects_different_features_of_equal_width(return_df):
     """Two folds can each keep one column without keeping the same column."""
     X = pd.DataFrame({'a': list('aaaabbcc'), 'b': list('bbccaaaa')})
-    encoder = LeaveOneOutEncoder(drop_invariant=True, return_df=False)
+    encoder = LeaveOneOutEncoder(drop_invariant=True, return_df=return_df)
     wrapper = NestedCVWrapper(encoder, cv=KFold(n_splits=2))
 
     with pytest.raises(ValueError, match='same features'):
         wrapper.fit_transform(X, [0, 0, 1, 1] * 2)
+
+
+def test_rejects_feature_kept_only_by_full_fit():
+    """A category can be constant in each training fold but vary in the full data."""
+    X = pd.DataFrame({'cat': list('aaaabbbb'), 'row': range(8)})
+    wrapper = NestedCVWrapper(LeaveOneOutEncoder(drop_invariant=True), cv=KFold(n_splits=2))
+
+    with pytest.raises(ValueError, match='same features'):
+        wrapper.fit_transform(X, [0, 0, 0, 1, 0, 1, 1, 1])

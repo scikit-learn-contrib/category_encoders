@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: ``NestedCVWrapper`` now checks DataFrame columns against the full fit
+  as it does for NumPy output. With ``drop_invariant=True``, different folds
+  could silently introduce NaNs or leave training and prediction with
+  different features.
+
 * Fix: ``MEstimateEncoder`` now widens low-precision floating targets and
   integer targets at risk of overflow before summing. Overflow could produce
   infinite encodings or reverse the sign of a category estimate.
