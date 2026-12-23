@@ -5,6 +5,9 @@ Unreleased
   integer targets at risk of overflow before summing. Overflow could produce
   infinite encodings or reverse the sign of a category estimate.
 
+* Fix: ``PolynomialWrapper`` returns a NumPy array when the wrapped encoder has
+  ``return_df=False``. It raised an ``IndexError`` before.
+
 * Fix: ``BaseEncoder`` ``min_group_size`` lumping now handles nullable numeric
   dtypes (``Int64``, ``UInt64``, ``Float64``) containing ``pd.NA``. Previously
   ``.fillna(np.nan)`` left ``pd.NA`` unmapped during lumping, so missing rows

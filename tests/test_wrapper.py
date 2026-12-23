@@ -121,6 +121,30 @@ class TestMultiClassWrapper(TestCase):
         )
         self.assertEqual(set(wrapper.feature_encoders.keys()), expected_categories_2)
 
+    def test_numpy_output(self):
+        """An encoder with return_df=False gives the same values as an array."""
+        x = pd.DataFrame(
+            {
+                'color': ['a', 'a', 'b', 'b', 'c', 'c'],
+                'size': [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+                'shape': ['p', 'q', 'p', 'q', 'p', 'q'],
+            }
+        )
+        y = ['bee', 'cat', 'dog', 'dog', 'cat', 'bee']
+        for encoder_class in (encoders.TargetEncoder, encoders.LeaveOneOutEncoder):
+            with self.subTest(encoder=encoder_class.__name__):
+                expected = PolynomialWrapper(encoder_class(cols=['color', 'shape']))
+                wrapper = PolynomialWrapper(encoder_class(cols=['color', 'shape'], return_df=False))
+
+                result = wrapper.fit_transform(x, y)
+                self.assertIsInstance(result, np.ndarray)
+                np.testing.assert_array_equal(result, expected.fit_transform(x, y).to_numpy())
+
+                result = wrapper.transform(x)
+                self.assertIsInstance(result, np.ndarray)
+                np.testing.assert_array_equal(result, expected.transform(x).to_numpy())
+                self.assertFalse(wrapper.feature_encoder.return_df)
+
 
 class TestNestedCVWrapper(TestCase):
     """Tests for the NestedCVWrapper class."""
