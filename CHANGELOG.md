@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: ``TargetEncoder`` with a dataframe ``hierarchy`` now raises a
+  ``ValueError`` when the hierarchy has no rows for some index labels of ``X``.
+  The rows are matched by index, so a mismatch silently encoded every row as
+  NaN or dropped the hierarchy levels.
+
 * Fix: ``MEstimateEncoder`` now widens low-precision floating targets and
   integer targets at risk of overflow before summing. Overflow could produce
   infinite encodings or reverse the sign of a category estimate.
