@@ -129,6 +129,7 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
 
     prefit_ordinal = False
     encoding_relation = util.EncodingRelation.ONE_TO_ONE
+    _learned_mapping = None
 
     def __init__(
         self,
@@ -166,6 +167,17 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         """The underlying category mapping."""
         return self.mapping
 
+    def get_params(self, deep: bool = True) -> dict:
+        """Get the parameters of the encoder, without a mapping learned by ``fit``.
+
+        ``fit`` stores the learned mapping in the ``mapping`` constructor parameter. If it were
+        reported here, a clone would take it for a supplied mapping and never refit.
+        """
+        params = super().get_params(deep=deep)
+        if params['mapping'] is self._learned_mapping:
+            params['mapping'] = None
+        return params
+
     def _fit(self, X: pd.DataFrame, y: pd.Series | None = None, **kwargs) -> None:
         # reset mapping in case of refit
         if self.mapping_supplied:
@@ -178,7 +190,7 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             handle_missing=self.handle_missing,
             index_start=self.index_start,
         )
-        self.mapping = categories
+        self.mapping = self._learned_mapping = categories
 
     def _transform(self, X: pd.DataFrame) -> pd.DataFrame:
         X, _ = self.ordinal_encoding(
