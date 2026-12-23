@@ -259,8 +259,9 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                 # All missing markers (None, np.nan, pd.NA, pd.NaT) map to the
                 # all-zero row instead of being hashed as ordinary values
                 # (issue #653). A literal 'nan' string is not missing and is
-                # still hashed normally.
-                if not pd.isna(val):
+                # still hashed normally. pd.isna returns an array for list-like
+                # cells, so only scalars are checked.
+                if not (pd.api.types.is_scalar(val) and pd.isna(val)):
                     hasher = hasher_constructor()
                     # Computes an integer index from the hasher digest. The endianness is
                     # "big" as the code used to read:

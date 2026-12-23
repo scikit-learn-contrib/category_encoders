@@ -413,3 +413,23 @@ def test_nan_string_is_not_missing(max_process):
     for i in range(1, 5):
         assert not out[i].any(), f'missing marker at row {i} should be all-zero'
         assert not (out[0] == out[i]).all(), "'nan' must not equal a missing marker"
+
+
+@pytest.mark.parametrize('max_process', [1, 2])
+def test_list_like_cells_are_hashed(max_process):
+    """List-like cells are hashed from their string form, as before #657.
+
+    ``pd.isna`` returns an array for a list or a numpy array, so it cannot be
+    used directly as the missing-value condition for such cells.
+    """
+    values = [[1, 2], [], np.array([3, 4]), ('a', 'b')]
+    df = pd.DataFrame({'cat': pd.Series(values + [None], dtype=object)})
+
+    encoder = encoders.HashingEncoder(n_components=8, max_process=max_process)
+    out = encoder.fit_transform(df).to_numpy()
+
+    expected = np.zeros((len(df), 8), dtype=int)
+    for row, value in enumerate(values):
+        bucket = int(hashlib.md5(str(value).encode('utf-8')).hexdigest(), 16) % 8
+        expected[row, bucket] = 1
+    assert_array_equal(out, expected)
