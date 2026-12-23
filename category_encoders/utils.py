@@ -1376,15 +1376,21 @@ class BaseEncoder(BaseEstimator):
     def _apply_min_group_lumping(self, X: pd.DataFrame) -> None:
         """Fold the labels of `X` into their lumped groups, in place."""
         for col, lumping_map in self.min_group_lumping_.items():
-            # normalize None and pd.NA to np.nan so all missing spellings share one group
-            normalized = self._normalize_for_lumping(X[col])
-            lookup = pd.Series(
-                list(lumping_map.values()),
-                index=pd.Index(list(lumping_map.keys()), dtype=object, tupleize_cols=False),
-                dtype=object,
-            )
-            mapped = normalized.map(lookup)
-            X[col] = mapped.where(mapped.notna(), normalized)
+            X[col] = self._lump_column(X[col], lumping_map)
+
+    def _lump_column(self, values: pd.Series, lumping_map: dict | None) -> pd.Series:
+        """Normalize missing labels and apply any rare-category mapping without rounding IDs."""
+        normalized = self._normalize_for_lumping(values)
+        if not lumping_map:
+            return normalized
+
+        lookup = pd.Series(
+            list(lumping_map.values()),
+            index=pd.Index(list(lumping_map.keys()), dtype=object, tupleize_cols=False),
+            dtype=object,
+        )
+        mapped = normalized.map(lookup)
+        return mapped.where(mapped.notna(), normalized)
 
     def _apply_composite_cols(self, X: pd.DataFrame) -> pd.DataFrame:
         """Validate composite_cols and append one synthetic '|'-joined column per group.

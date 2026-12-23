@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``CountEncoder`` preserves large integer labels in batches with missing
+  values, including when ``min_group_size`` is enabled. Rounding could assign
+  the wrong count or raise ``InvalidIndexError`` with ``handle_missing='return_nan'``.
+
 * Fix: ``MEstimateEncoder`` now widens low-precision floating targets and
   integer targets at risk of overflow before summing. Overflow could produce
   infinite encodings or reverse the sign of a category estimate.
