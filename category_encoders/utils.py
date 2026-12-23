@@ -265,13 +265,20 @@ def convert_input_vector(y: y_type, index: Sequence) -> pd.Series:
         ):  # single empty column in a matrix
             return pd.Series(y[0], name='target', index=index, dtype=float)
         elif len(y) == 1 and isinstance(y[0], list):  # single column in a matrix
+            # Infer like the flat-list branch above, so an int-first mixed
+            # list infers float instead of raising pandas' raw coercion error.
+            # Inference can still land on object -- e.g. a mix of signed and
+            # unsigned numpy integer scalars -- and an object target would be
+            # LabelEncoded into positional codes downstream, so fall back to
+            # the first element's type there; a sub-float64 first element is
+            # never pinned, since that would narrow later values (#652).
             values = y[0]
+            inferred = pd.Series(values, name='target', index=index)
+            if inferred.dtype != object:
+                return inferred
             dtype = type(values[0])
             if dtype in (np.float16, np.float32):
-                # Later values may need more precision than the first target.
-                inferred = pd.Series(values, name='target', index=index)
-                if inferred.dtype.kind == 'f':
-                    return inferred
+                return inferred
             return pd.Series(values, name='target', index=index, dtype=dtype)
         else:
             raise ValueError('Unexpected input shape')

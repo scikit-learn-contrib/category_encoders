@@ -383,21 +383,78 @@ def test_huge_integer_labels_stay_distinct(encoder_name):
 
 
 @pytest.mark.parametrize('encoder_name', SUPERVISED)
+@pytest.mark.parametrize('as_list', [False, True], ids=['series', 'single_column_list'])
 @pytest.mark.parametrize('dtype', [np.float16, np.float32], ids=['float16', 'float32'])
-def test_sub_float64_targets_are_not_narrowed(encoder_name, dtype):
+def test_sub_float64_targets_are_not_narrowed(encoder_name, dtype, as_list):
     """float16/float32 targets fit without narrowing and transform finitely.
 
     Widening a sub-float64 target is the encoders' own job (#648, #652):
     CountTargetEncoder rejects the continuous target by contract, and
-    WOEEncoder accepts the {0.0, 1.0} labels it requires as floats.
+    WOEEncoder accepts the {0.0, 1.0} labels it requires as floats. The
+    single-column list form exercises convert_input_vector's list branch,
+    which must not pin the first element's dtype either.
     """
-    y = pd.Series([0.0, 1.0, 0.0, 1.0, 1.0, 0.0], dtype=dtype)
+    values = [0.0, 1.0, 0.0, 1.0, 1.0, 0.0]
+    if as_list:
+        y = [[dtype(v)] for v in values]
+    else:
+        y = pd.Series(values, dtype=dtype)
     if encoder_name == 'CountTargetEncoder':
         with pytest.raises(NotImplementedError, match='classification'):
             encoder_class(encoder_name)().fit(build_dataset(), y)
         return
     encoder = encoder_class(encoder_name)()
     encoder.fit(build_dataset(), y)
+    _assert_finite(encoder.transform(build_dataset()))
+
+
+@pytest.mark.parametrize('encoder_name', SUPERVISED)
+def test_huge_int64_targets_sum_exactly(encoder_name):
+    """Grouped sums of int64 targets that overflow int64 stay exact.
+
+    Unless an encoder widens the target before summing (prepare_target_for_sum,
+    #648), a grouped sum of huge int64 targets wraps int64, and a float cast
+    rounds the values themselves above 2**53. LeaveOneOutEncoder used to cast
+    the target to float eagerly, silently rounding; the exact-sum assertion
+    pins its fitted mapping.
+    """
+    y = pd.Series([2**62, 2**62 + 1] * 3, dtype='int64')
+    if encoder_name == 'WOEEncoder':
+        with pytest.raises(ValueError, match='binary'):
+            encoder_class(encoder_name)().fit(build_dataset(), y)
+        return
+    encoder = encoder_class(encoder_name)()
+    encoder.fit(build_dataset(), y)
+    _assert_finite(encoder.transform(build_dataset()))
+    if encoder_name == 'LeaveOneOutEncoder':
+        sums = dict(encoder.mapping['cat']['sum'].items())
+        # cat groups a/b/c against the alternating target: the sums are
+        # exact Python integers, not the rounded float 1.3835058055282164e+19
+        # every group collapsed to under the eager cast.
+        assert sums['a'] == 3 * 2**62 + 1
+        assert sums['b'] == 2 * (2**62 + 1)
+        assert sums['c'] == 2**62
+
+
+@pytest.mark.parametrize('encoder_name', SUPERVISED)
+def test_int_first_mixed_target_list(encoder_name):
+    """A single-column list target starting with an int infers float.
+
+    convert_input_vector used to pin the first element's type, so a target
+    like [[1, 2.5, 3.7]] raised pandas' raw coercion error (#652's sibling);
+    the branch now infers like the flat-list form.
+    """
+    y_list = [[1, 2.5, 3.7, 1, 2.5, 3.7]]
+    if encoder_name == 'WOEEncoder':
+        with pytest.raises(ValueError, match='binary'):
+            encoder_class(encoder_name)().fit(build_dataset(), y_list)
+        return
+    if encoder_name == 'CountTargetEncoder':
+        with pytest.raises(NotImplementedError, match='classification'):
+            encoder_class(encoder_name)().fit(build_dataset(), y_list)
+        return
+    encoder = encoder_class(encoder_name)()
+    encoder.fit(build_dataset(), y_list)
     _assert_finite(encoder.transform(build_dataset()))
 
 

@@ -1,6 +1,23 @@
 Unreleased
 ==========
 
+* Fix: ``LeaveOneOutEncoder`` no longer casts the target to ``float`` before
+  summing, in fit and in transform. The eager cast silently rounded int64
+  targets above 2**53 before any grouped sum was computed, collapsing
+  categories whose sums differ beyond float64 precision. The target is now
+  widened only when a grouped sum could overflow int64, through the shared
+  ``prepare_target_for_sum`` helper; outputs for existing dtypes are unchanged.
+
+* Fix: ``JamesSteinEncoder``'s log-odds path now widens the target through
+  ``prepare_target_for_sum`` before computing global and per-category sums,
+  matching the other sum-based encoders' overflow protection.
+
+* Fix: passing a single-column list of lists as the target (e.g.
+  ``[[1, 2.5, 3.7]]``) no longer raises pandas' raw ``ValueError: Trying to
+  coerce float values to integers``. That branch now infers the dtype like
+  the flat-list form, keeping the first element's type only when inference
+  lands on object (e.g. mixed signed/unsigned numpy integer scalars).
+
 * Fix: ``HashingEncoder`` now rejects a boolean ``n_components`` (e.g. ``True``)
   at fit time with a ``ValueError``. Previously the bool passed validation and
   failed later with a cryptic ``TypeError`` from ``numpy.zeros`` inside the
