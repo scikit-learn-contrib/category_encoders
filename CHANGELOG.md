@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``PolynomialWrapper`` now works with ``SummaryEncoder`` and with encoders
+  that use ``composite_cols``. It selected the encoded columns by their input
+  names, which these encoders don't keep, and raised a ``KeyError``.
+
 * Fix: ``MEstimateEncoder`` now widens low-precision floating targets and
   integer targets at risk of overflow before summing. Overflow could produce
   infinite encodings or reverse the sign of a category estimate.

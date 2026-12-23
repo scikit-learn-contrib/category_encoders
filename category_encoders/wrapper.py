@@ -121,7 +121,7 @@ class PolynomialWrapper(BaseEstimator, TransformerMixin):
 
         # initialization
         encoded = None
-        feature_encoder = None
+        passthrough = []
         all_new_features = pd.DataFrame()
 
         # transform the features
@@ -134,8 +134,17 @@ class PolynomialWrapper(BaseEstimator, TransformerMixin):
                 y_transform = None
             encoded = feature_encoder.transform(X, y_transform)
 
+            # An encoder can rename, add or drop columns (SummaryEncoder, composite_cols,
+            # drop_invariant), so take all but the input columns that it passed through.
+            passthrough = [
+                col for col in feature_encoder.feature_names_in_ if col not in feature_encoder.cols
+            ]
+            kept = [col for col in feature_encoder.cols if col in encoded.columns]
+            new_features = encoded[
+                kept + [col for col in encoded.columns if col not in kept + passthrough]
+            ]
+
             # decorate the encoded features with the label class suffix
-            new_features = encoded[feature_encoder.cols]
             new_features.columns = [
                 str(column) + '_' + class_name for column in new_features.columns
             ]
@@ -145,7 +154,7 @@ class PolynomialWrapper(BaseEstimator, TransformerMixin):
         # add features that were not encoded
         result = pd.concat(
             (
-                encoded[encoded.columns[~encoded.columns.isin(feature_encoder.cols)]],
+                encoded[[col for col in encoded.columns if col in passthrough]],
                 all_new_features,
             ),
             axis=1,
