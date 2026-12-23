@@ -79,6 +79,7 @@ class TestCloneContract(TestCase):
         assert clone(encoder).fit_transform(X)['A'].tolist() == [1, 2]
         # the fitted encoder itself still exposes what it learned
         assert encoder.mapping[0]['mapping'].loc[['a', 'b']].tolist() == [1, 2]
+        assert encoder.get_params()['mapping'] is encoder.mapping
 
     def test_clone_keeps_supplied_ordinal_mapping(self):
         """A mapping supplied by the user survives cloning, before and after fit."""

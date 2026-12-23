@@ -4,8 +4,7 @@ Unreleased
 * Fix: cloning a fitted ``OrdinalEncoder`` no longer carries over the learned
   mapping. The clone took it for a supplied mapping and never refit, so
   cross-validating a pipeline that had been fitted before encoded categories
-  missing from that earlier fit as unknown. ``get_params()`` now reports
-  ``mapping`` only when it was supplied; ``encoder.mapping`` is unchanged.
+  missing from that earlier fit as unknown.
 
 * Fix: ``MEstimateEncoder`` now widens low-precision floating targets and
   integer targets at risk of overflow before summing. Overflow could produce

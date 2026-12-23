@@ -167,16 +167,17 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         """The underlying category mapping."""
         return self.mapping
 
-    def get_params(self, deep: bool = True) -> dict:
-        """Get the parameters of the encoder, without a mapping learned by ``fit``.
+    def __sklearn_clone__(self) -> 'OrdinalEncoder':
+        """Clone the encoder without a mapping learned by ``fit``.
 
-        ``fit`` stores the learned mapping in the ``mapping`` constructor parameter. If it were
-        reported here, a clone would take it for a supplied mapping and never refit.
+        ``fit`` stores the learned mapping in the ``mapping`` constructor parameter, so the default
+        clone would take it for a supplied mapping and never refit.
         """
-        params = super().get_params(deep=deep)
-        if params['mapping'] is self._learned_mapping:
-            params['mapping'] = None
-        return params
+        cloned = super().__sklearn_clone__()
+        if self.mapping is self._learned_mapping:
+            cloned.mapping = None
+            cloned.mapping_supplied = False
+        return cloned
 
     def _fit(self, X: pd.DataFrame, y: pd.Series | None = None, **kwargs) -> None:
         # reset mapping in case of refit
