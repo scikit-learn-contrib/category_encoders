@@ -179,6 +179,14 @@ class TestUtils(TestCase):
                     ):
                         convert_inputs(X, y)
 
+    def test_matching_index_values_with_different_dtypes(self):
+        """Index alignment depends on row labels, not their extension dtype."""
+        X = pd.DataFrame({'a': [1, 2]}, index=pd.Index([10, 20], dtype='Int64'))
+        y = pd.Series([0, 1], index=pd.Index([10, 20], dtype='int64'))
+        actual_X, actual_y = convert_inputs(X, y)
+        pd.testing.assert_frame_equal(actual_X, X)
+        pd.testing.assert_series_equal(actual_y, y)
+
     def test_get_categorical_cols(self):
         """Test the get_categorical_cols function."""
         df = pd.DataFrame({'col': ['a', 'b']})
