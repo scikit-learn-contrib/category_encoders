@@ -1,6 +1,13 @@
 Unreleased
 ==========
 
+* Fix: ``HashingEncoder`` now rejects a boolean ``n_components`` (e.g. ``True``)
+  at fit time with a ``ValueError``. Previously the bool passed validation and
+  failed later with a cryptic ``TypeError`` from ``numpy.zeros`` inside the
+  multiprocessing path. ``BaseNEncoder.base`` and ``HashingEncoder.n_components``
+  now validate through a shared ``validate_positive_int`` helper, keeping the
+  existing ``'base'`` error message unchanged.
+
 * Test: the cross-encoder conformance suite now pins numeric and
   missing-representation edge cases across every encoder: integer labels
   beyond 2**53 stay distinct through fit+transform and from missing

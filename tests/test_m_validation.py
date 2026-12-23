@@ -1,4 +1,7 @@
-"""Fit-time validation of numeric hyperparameters (m, sigma, regularization, smoothing)."""
+"""Fit-time validation of numeric and integer hyperparameters.
+
+Numeric: m, sigma, regularization, smoothing. Integer: base, n_components.
+"""
 
 import numpy as np
 import pandas as pd
@@ -15,6 +18,7 @@ from category_encoders import (
     TargetEncoder,
     WOEEncoder,
 )
+from category_encoders.utils import validate_positive_int
 
 SIGMA_ENCODERS = [
     CatBoostEncoder,
@@ -163,3 +167,40 @@ def test_valid_count_target_smoothing_fits(smoothing):
 
     result = encoder.fit(X, y).transform(X)
     assert result.shape == X.shape
+
+
+@pytest.mark.parametrize('value', [True, False, 2.5, None, 0, -1, '2', np.float64(2)])
+def test_validate_positive_int_rejects_non_positive_integers(value):
+    """The bool type is rejected even though it subclasses int; nothing below 1 passes."""
+    with pytest.raises(ValueError, match='n must be a positive integer'):
+        validate_positive_int(value, 'n')
+
+
+@pytest.mark.parametrize('value', [1, 7, np.int64(3)])
+def test_validate_positive_int_accepts_positive_integers(value):
+    """Genuine ints and numpy integers of at least 1 pass silently."""
+    validate_positive_int(value, 'n')
+
+
+def test_validate_positive_int_appends_message_suffix():
+    """The suffix composes onto the generic message, preserving call-site wording."""
+    with pytest.raises(ValueError) as excinfo:
+        validate_positive_int(0, 'n', message_suffix='extra context')
+
+    assert str(excinfo.value) == 'n must be a positive integer (got 0); extra context'
+
+
+def test_validate_positive_int_preserves_basen_message_verbatim():
+    """Compose the exact #643 'base' message the basen call site must keep."""
+    with pytest.raises(ValueError) as excinfo:
+        validate_positive_int(
+            True,
+            "'base'",
+            message_suffix='base=1 is one-hot encoding and base=2 is binary encoding.',
+        )
+
+    assert str(excinfo.value) == (
+        "'base' must be a positive integer (got True); "
+        'base=1 is one-hot encoding and base=2 is binary encoding.'
+    )
+

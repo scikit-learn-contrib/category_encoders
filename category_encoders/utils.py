@@ -585,6 +585,29 @@ def validate_numeric_param(
         raise ValueError(f'{name} must be a finite number not less than {minimum}')
 
 
+def validate_positive_int(
+    value: int,
+    name: str,
+    message_suffix: str | None = None,
+) -> None:
+    """Raise ValueError unless value is an integer of at least 1.
+
+    Shared fit-time check for integer hyperparameters (base, n_components).
+    ``bool`` is rejected explicitly even though it subclasses ``int``: a bare
+    ``True`` silently behaving as 1 hides misconfiguration. Validation happens
+    at fit time only: scikit-learn's contract keeps ``__init__`` free of
+    validation so ``set_params``/``clone`` stay trivial.
+    """
+    is_positive_int = (
+        not isinstance(value, bool) and isinstance(value, (int, np.integer)) and value >= 1
+    )
+    if not is_positive_int:
+        message = f'{name} must be a positive integer (got {value!r})'
+        if message_suffix is not None:
+            message = f'{message}; {message_suffix}'
+        raise ValueError(message)
+
+
 def validate_scalar_handle_value(
     value: float,
     mapping: pd.Series | pd.DataFrame,
