@@ -184,7 +184,11 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             col = switch.get('col')
             values = switch.get('mapping')
 
-            if self.handle_missing == 'value':
+            # MISSING_SENTINEL is not a fitted category, so it must not add a digit.
+            # Some 'indicator' combinations rely on its slot, so those keep their layout.
+            if self.handle_missing in ('value', 'error') or (
+                self.handle_missing == 'return_nan' and self.handle_unknown != 'indicator'
+            ):
                 values = values[values > 0]
 
             if self.handle_unknown == 'indicator':
