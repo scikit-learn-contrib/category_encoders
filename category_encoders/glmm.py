@@ -281,12 +281,16 @@ class GLMMEncoder( util.SupervisedTransformerMixin ,util.BaseEncoder):
                             # Regression, returns (regularized) mean deviation of the
                             # observation's category from the global mean
                             md = smf.mixedlm('target ~ 1', data, groups=data['feature']).fit()
+                            if not np.asarray(md.cov_re).any():
+                                # The categories do not differ more than expected by chance.
+                                # statsmodels cannot predict the random effects then.
+                                raise np.linalg.LinAlgError('no variance between categories')
                             tmp = {}
                             for key, value in md.random_effects.items():
                                 tmp[key] = value.iloc[0]
                             estimate = pd.Series(tmp)
                 except np.linalg.LinAlgError:
-                    # Singular matrix or constant target -> just return all zeros
+                    # Singular matrix, constant target or no signal -> just return all zeros
                     estimate = pd.Series(np.zeros(len(values)), index=values)
 
                 # Ignore unique columns. This helps to prevent overfitting on id-like columns
