@@ -259,6 +259,11 @@ Unreleased
   raising a clear ``ValueError`` for invalid values instead of failing
   later with a cryptic error.
 
+* Fix: ``BinaryEncoder``, ``GrayEncoder`` and ``BaseNEncoder`` no longer count
+  the reserved missing-value code as a category when ``handle_missing`` is
+  ``'return_nan'`` or ``'error'``. It could add an output column that was always
+  zero, for example three columns instead of two for three categories.
+
 v.2.13.0
 =
 * Fix: ``TargetEncoder`` rejects non-positive ``smoothing`` values during

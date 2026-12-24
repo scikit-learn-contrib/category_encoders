@@ -417,3 +417,12 @@ def test_invalid_base_raises(base):
     train = pd.DataFrame({'a': ['x', 'y', 'z'] * 4})
     with pytest.raises(ValueError, match="'base' must be a positive integer"):
         encoders.BaseNEncoder(cols=['a'], base=base).fit(train)
+
+
+@pytest.mark.parametrize('handle_missing', ['return_nan', 'error'])
+def test_handle_missing_does_not_add_a_column(handle_missing):
+    """Missing values unseen at fit are not a category, so need no extra digit."""
+    X = pd.DataFrame({'x': ['a', 'b', 'c']})
+    out = encoders.BinaryEncoder(handle_missing=handle_missing).fit_transform(X)
+    expected = pd.DataFrame({'x_0': [0, 1, 1], 'x_1': [1, 0, 1]})
+    pd.testing.assert_frame_equal(out, expected, check_dtype=False)
