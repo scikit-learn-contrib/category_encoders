@@ -474,6 +474,12 @@ v.2.13.0
   holding labels above 2**53. Fitting cast the labels to float64, which merged
   neighbouring values such as ``2**62`` and ``2**62 + 1`` into one duplicate key (#616).
 
+* Fix: ``transform`` no longer silently encodes a composite member combination
+  that was not seen at fit time with the value of a fitted combination, when
+  the ``'|'`` separator occurs in the data (``('a', 'b|c')`` at transform time
+  joining to the fitted ``('a|b', 'c')``). Such collisions now raise a
+  ``ValueError``.
+
 v.2.11.2
 ========
 
