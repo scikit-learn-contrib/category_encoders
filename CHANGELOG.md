@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``NestedCVWrapper`` now checks DataFrame columns against the full fit
+  as it does for NumPy output. With ``drop_invariant=True``, different folds
+  could silently introduce NaNs or leave training and prediction with
+  different features.
 * Fix: ``CountEncoder`` preserves large integer labels in batches with missing
   values, including when ``min_group_size`` is enabled. Rounding could assign
   the wrong count or raise ``InvalidIndexError`` with ``handle_missing='return_nan'``.
