@@ -144,13 +144,15 @@ class LeaveOneOutEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
     def _fit(self, X, y, **kwargs):
         if self.sigma is not None:
             util.validate_numeric_param(self.sigma, 'sigma')
-        y = y.astype(float)
+        # Prepare before any sum: the eager float cast this replaces rounded
+        # int64 targets above 2**53 before any grouped sum was computed.
+        y = util.prepare_target_for_sum(y)
         categories = self.fit_leave_one_out(X, y, cols=self.cols)
         self.mapping = categories
 
     def _transform(self, X, y=None):
         if y is not None:
-            y = y.astype(float)
+            y = util.prepare_target_for_sum(y)
 
         X = self.transform_leave_one_out(X, y, mapping=self.mapping)
         return X
