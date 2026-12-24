@@ -111,7 +111,10 @@ class PolynomialWrapper(BaseEstimator, TransformerMixin):
         # train the feature encoders, it is important to reset feature encoders first
         self.feature_encoders = {}
         for class_name, label in labels.items():
-            self.feature_encoders[class_name] = copy.deepcopy(self.feature_encoder).fit(X, label)
+            feature_encoder = copy.deepcopy(self.feature_encoder)
+            # transform selects and renames columns, so it needs data frames
+            feature_encoder.return_df = True
+            self.feature_encoders[class_name] = feature_encoder.fit(X, label)
         return self
 
     def transform(self, X, y=None):
@@ -160,7 +163,7 @@ class PolynomialWrapper(BaseEstimator, TransformerMixin):
             axis=1,
         )
 
-        return result
+        return result if getattr(self.feature_encoder, 'return_df', True) else result.to_numpy()
 
     def fit_transform(self, X, y=None, **fit_params):
         """Fit encoder and encode the training data."""
