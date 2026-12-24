@@ -1,6 +1,12 @@
 Unreleased
 ==========
 
+* Fix: ``transform`` no longer silently encodes a composite member combination
+  that was not seen at fit time with the value of a fitted combination, when
+  the ``'|'`` separator occurs in the data (``('a', 'b|c')`` at transform time
+  joining to the fitted ``('a|b', 'c')``). Such collisions now raise a
+  ``ValueError``.
+
 * CI: pull requests that change files under ``category_encoders/`` or
   ``tests/`` must now include a ``CHANGELOG.md`` entry (or carry the
   ``no-changelog`` label for test-only changes). The check runs as a step in
