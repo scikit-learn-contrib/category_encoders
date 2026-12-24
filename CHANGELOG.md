@@ -1,11 +1,10 @@
 Unreleased
 ==========
 
-* Fix: cloning a fitted ``OrdinalEncoder`` no longer carries over the learned
-  mapping. The clone took it for a supplied mapping and never refit, so
-  cross-validating a pipeline that had been fitted before encoded categories
-  missing from that earlier fit as unknown.
 
+* Fix: ``WOEEncoder`` and ``JamesSteinEncoder(model='binary')`` no longer raise
+  ``TypeError`` on pandas 3 when the target has a pyarrow integer or floating
+  dtype, for example after ``pd.read_csv(..., dtype_backend='pyarrow')``.
 * CI: pull requests that change files under ``category_encoders/`` or
   ``tests/`` must now include a ``CHANGELOG.md`` entry (or carry the
   ``no-changelog`` label for test-only changes). The check runs as a step in
