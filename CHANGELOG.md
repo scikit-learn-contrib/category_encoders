@@ -4,6 +4,46 @@ Unreleased
 * Fix: ``WOEEncoder`` and ``JamesSteinEncoder(model='binary')`` no longer raise
   ``TypeError`` on pandas 3 when the target has a pyarrow integer or floating
   dtype, for example after ``pd.read_csv(..., dtype_backend='pyarrow')``.
+* CI: pull requests that change files under ``category_encoders/`` or
+  ``tests/`` must now include a ``CHANGELOG.md`` entry (or carry the
+  ``no-changelog`` label for test-only changes). The check runs as a step in
+  the existing lint job; a changelog checkbox was added to the pull-request
+  template and guidance to ``CONTRIBUTING.md``.
+
+* Fix: ``LeaveOneOutEncoder`` no longer casts the target to ``float`` before
+  summing, in fit and in transform. The eager cast silently rounded int64
+  targets above 2**53 before any grouped sum was computed, collapsing
+  categories whose sums differ beyond float64 precision. The target is now
+  widened only when a grouped sum could overflow int64, through the shared
+  ``prepare_target_for_sum`` helper; outputs for existing dtypes are unchanged.
+
+* Fix: ``JamesSteinEncoder``'s log-odds path now widens the target through
+  ``prepare_target_for_sum`` before computing global and per-category sums,
+  matching the other sum-based encoders' overflow protection.
+
+* Fix: passing a single-column list of lists as the target (e.g.
+  ``[[1, 2.5, 3.7]]``) no longer raises pandas' raw ``ValueError: Trying to
+  coerce float values to integers``. That branch now infers the dtype like
+  the flat-list form, keeping the first element's type only when inference
+  lands on object (e.g. mixed signed/unsigned numpy integer scalars).
+
+* Fix: ``HashingEncoder`` now rejects a boolean ``n_components`` (e.g. ``True``)
+  at fit time with a ``ValueError``. Previously the bool passed validation and
+  failed later with a cryptic ``TypeError`` from ``numpy.zeros`` inside the
+  multiprocessing path. ``BaseNEncoder.base`` and ``HashingEncoder.n_components``
+  now validate through a shared ``validate_positive_int`` helper, keeping the
+  existing ``'base'`` error message unchanged.
+
+* Test: the cross-encoder conformance suite now pins numeric and
+  missing-representation edge cases across every encoder: integer labels
+  beyond 2**53 stay distinct through fit+transform and from missing
+  sentinels, float16/float32 targets are not narrowed, list-of-lists and
+  reordered/extra-column transform inputs restore the fitted column order
+  and feature names, a single-category column keeps its unknown indicator,
+  and all pandas missing markers (``None``, ``np.nan``, ``pd.NA``,
+  ``pd.NaT``) encode identically while a literal ``'nan'`` string stays a
+  distinct category (``HashingEncoder`` included, per its all-zero-row
+  semantics).
 
 * Fix: ``MEstimateEncoder`` now widens low-precision floating targets and
   integer targets at risk of overflow before summing. Overflow could produce
@@ -163,8 +203,7 @@ Unreleased
   later with a cryptic error.
 
 v.2.13.0
-========
-
+=
 * Fix: ``TargetEncoder`` rejects non-positive ``smoothing`` values during
   fitting (``smoothing=0`` degenerates the sigmoid blend weight to a hard
   threshold), and ``TargetEncoder`` and ``CountTargetEncoder`` reject
@@ -475,6 +514,13 @@ v.2.11.0
   beyond the encoded ones (GH #355 scenario, GH #367). Arraylike inputs keep the
   strict dimension check, and missing encoded columns raise a clear error naming
   them instead of a ``KeyError``.
+* Fix: Fixed issue#653 - ``HashingEncoder`` now maps all missing markers
+  (``None``, ``np.nan``, ``pd.NA``, ``pd.NaT``) to the same all-zero row,
+  detected via ``pd.isna`` before hashing. Previously only ``None`` was
+  skipped while the other markers were hashed as ordinary values, and a
+  literal ``'nan'`` string was indistinguishable from ``np.nan``. The
+  literal string ``'nan'`` continues to hash normally.
+
 * Fix: ``GrayEncoder.inverse_transform`` now recovers the original categories.
   Previously it inherited the positional base-N decoder from ``BaseNEncoder``,
   which cannot invert a Gray code (consecutive code words differ by a single

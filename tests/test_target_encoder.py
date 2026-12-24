@@ -102,6 +102,29 @@ class TestTargetEncoder(TestCase):
             },
         }
 
+    def test_row_list_preserves_distinct_target_means(self):
+        """A row list must not cast later targets to the precision of its first value."""
+        train = pd.DataFrame({'region': ['north', 'north', 'south', 'south']})
+        targets = [np.float16(2048), 2048.0, 2049.0, 2049.0]
+        test = pd.DataFrame({'region': ['south', 'north', 'west']})
+
+        expected = encoders.TargetEncoder(cols=['region']).fit(train, targets).transform(test)
+        actual = encoders.TargetEncoder(cols=['region']).fit(train, [targets]).transform(test)
+
+        self.assertEqual(actual['region'].nunique(), 3)
+        pd.testing.assert_frame_equal(actual, expected, check_exact=True)
+
+    def test_row_list_keeps_mixed_integer_targets_numeric(self):
+        """Mixing signed and unsigned integers should not turn targets into labels."""
+        train = pd.DataFrame({'region': ['north', 'north', 'south', 'south']})
+        targets = [np.int8(10), np.uint8(10), np.int8(20), np.uint8(20)]
+        test = pd.DataFrame({'region': ['north', 'south', 'west']})
+        encoder = encoders.TargetEncoder(cols=['region'], min_samples_leaf=2, smoothing=1)
+
+        actual = encoder.fit(train, [targets]).transform(test)
+
+        self.assertEqual(actual['region'].tolist(), [12.5, 17.5, 15.0])
+
     def test_target_encoder(self):
         """Test that no error occurs when calling the target encoder."""
         np_X = th.create_array(n_rows=100)

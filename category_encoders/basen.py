@@ -156,15 +156,11 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         self.base = base
 
     def _fit(self, X, y=None, **kwargs):
-        if (
-            isinstance(self.base, bool)
-            or not isinstance(self.base, (int, np.integer))
-            or self.base < 1
-        ):
-            raise ValueError(
-                f"'base' must be a positive integer (got {self.base!r}); "
-                'base=1 is one-hot encoding and base=2 is binary encoding.'
-            )
+        util.validate_positive_int(
+            self.base,
+            "'base'",
+            message_suffix='base=1 is one-hot encoding and base=2 is binary encoding.',
+        )
         # train an ordinal pre-encoder
         self.ordinal_encoder = OrdinalEncoder(
             verbose=self.verbose, cols=self.cols, handle_unknown='value', handle_missing='value'
