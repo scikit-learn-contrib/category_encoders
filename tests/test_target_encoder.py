@@ -506,6 +506,21 @@ class TestTargetEncoder(TestCase):
         values = result['postcode'].array
         self.assertAlmostEqual(0.8448, values[0], delta=1e-4)
 
+    def test_hierarchy_columnwise_feature_names_share_prefix(self):
+        """Match a hierarchy column only to its full feature name."""
+        X = pd.DataFrame({'foo': list('aabbccdd'), 'foo_bar': list('ababcddc')})
+        hierarchy = pd.DataFrame(
+            {'HIER_foo_1': list('NNNNSSSS'), 'HIER_foo_bar_1': list('NNNNSSSS')}
+        )
+        y = pd.Series([0, 0, 0, 1, 1, 0, 1, 1])
+        actual = encoders.TargetEncoder(cols=list(X), hierarchy=hierarchy).fit_transform(X, y)
+
+        for col in X:
+            expected = encoders.TargetEncoder(
+                cols=[col], hierarchy=hierarchy[[f'HIER_{col}_1']]
+            ).fit_transform(X[[col]], y)
+            pd.testing.assert_series_equal(actual[col], expected[col])
+
     def test_hierarchy_columnwise_missing_level(self):
         """Test that an error is raised when a hierarchy is given but a sub-column is missing."""
         X, y = load_postcodes('binary')
