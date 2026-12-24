@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: ``RankHotEncoder`` with ``handle_missing="return_nan"`` or ``"ignore"``
+  now drops a column that was entirely missing at fit time instead of returning
+  its internal ordinal codes, and ``inverse_transform`` restores it instead of
+  raising.
+
 * Fix: ``MEstimateEncoder`` now widens low-precision floating targets and
   integer targets at risk of overflow before summing. Overflow could produce
   infinite encodings or reverse the sign of a category estimate.
