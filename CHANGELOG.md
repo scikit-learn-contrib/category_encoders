@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: ``OneHotEncoder`` no longer returns zero columns for a column that was
+  all missing at fit time. The column previously encoded to nothing, so
+  ``transform`` output had the wrong width and ``inverse_transform`` raised.
+  All-missing columns now round-trip, restoring ``MISSING_SENTINEL`` on decode.
+
 * Fix: ``TargetEncoder`` with a dataframe ``hierarchy`` now raises a
   ``ValueError`` when the hierarchy has no rows for some index labels of ``X``.
   The rows are matched by index, so a mismatch silently encoded every row as
