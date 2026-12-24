@@ -274,6 +274,10 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
 
         """
         mapping = {}
+        # Widen before computing the prior and all group means to avoid
+        # losing small contributions or overflowing the intermediate sums.
+        if y.dtype.kind == 'f' and y.dtype.itemsize < 8:
+            y = y.astype(float)
         prior = self._mean = y.mean()
 
         for switch in self.ordinal_encoder.category_mapping:

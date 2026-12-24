@@ -6,6 +6,13 @@ Unreleased
   cross-validating a pipeline that had been fitted before encoded categories
   missing from that earlier fit as unknown.
 
+* Fix: ``TargetEncoder`` now computes the global and per-group means of
+  low-precision floating-point targets in double precision. Intermediate
+  sums could lose small values or overflow even when the means were finite.
+* Fix: ``RankHotEncoder`` with ``handle_missing="return_nan"`` or ``"ignore"``
+  now drops a column that was entirely missing at fit time instead of returning
+  its internal ordinal codes, and ``inverse_transform`` restores it instead of
+  raising.
 * Fix: ``HashingEncoder`` hashes list-like cells (lists, numpy arrays) again
   instead of raising ``ValueError``. The missing-value check added for #653
   called ``pd.isna`` on every cell, which returns an array for list-like
