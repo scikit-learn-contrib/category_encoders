@@ -1,6 +1,9 @@
 Unreleased
 ==========
 
+* Fix: ``WOEEncoder`` and ``JamesSteinEncoder(model='binary')`` no longer raise
+  ``TypeError`` on pandas 3 when the target has a pyarrow integer or floating
+  dtype, for example after ``pd.read_csv(..., dtype_backend='pyarrow')``.
 * CI: pull requests that change files under ``category_encoders/`` or
   ``tests/`` must now include a ``CHANGELOG.md`` entry (or carry the
   ``no-changelog`` label for test-only changes). The check runs as a step in
