@@ -1,6 +1,12 @@
 Unreleased
 ==========
 
+* Test: restore ``test_drop_invariant_per_class`` regression coverage for
+  ``PolynomialWrapper``, ensuring columns that are invariant for only some of
+  the binary targets are dropped per class while unencoded columns and exact
+  encoded values are preserved. Coverage originally contributed by
+  @githubber-me in #605.
+
 * Fix: ``examples/encoding_examples.py`` now fits categorical encoders and scaling
   within each cross-validation fold, preventing supervised encoders from using
   validation-fold targets during evaluation.
