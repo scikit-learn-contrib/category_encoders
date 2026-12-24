@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``TargetEncoder`` now computes the global and per-group means of
+  low-precision floating-point targets in double precision. Intermediate
+  sums could lose small values or overflow even when the means were finite.
+
 * Fix: ``MEstimateEncoder`` now widens low-precision floating targets and
   integer targets at risk of overflow before summing. Overflow could produce
   infinite encodings or reverse the sign of a category estimate.
