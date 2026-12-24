@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: ``TargetEncoder`` with a dataframe ``hierarchy`` now raises a
+  ``ValueError`` when the hierarchy has no rows for some index labels of ``X``.
+  The rows are matched by index, so a mismatch silently encoded every row as
+  NaN or dropped the hierarchy levels.
+
 * Fix: ``PolynomialWrapper`` returns a NumPy array when the wrapped encoder has
   ``return_df=False``. It raised an ``IndexError`` before.
 
