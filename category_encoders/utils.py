@@ -1433,6 +1433,7 @@ class BaseEncoder(BaseEstimator):
         Returns a new frame; the caller's X is never mutated.
         """
         self.composite_members_ = {}
+        self._composite_fitted_values: dict[str, dict[str, tuple[str, ...]]] = {}
         self._composite_added_cols = []
         if not self.composite_cols:
             return X
@@ -1446,8 +1447,9 @@ class BaseEncoder(BaseEstimator):
         composites: dict[str, pd.Series] = {}
         for group in self._validate_composite_cols(X):
             name = '|'.join(group)
-            composites[name] = self._join_composite(X, group, name)
+            composites[name], fitted_values = self._join_composite(X, group, name)
             self.composite_members_[name] = tuple(group)
+            self._composite_fitted_values[name] = fitted_values
 
         X = pd.concat([X, pd.DataFrame(composites, index=X.index)], axis=1)
         added = [name for name in composites if name not in self.cols]
@@ -1492,12 +1494,16 @@ class BaseEncoder(BaseEstimator):
         return groups
 
     @staticmethod
-    def _join_composite(X: pd.DataFrame, members: tuple[str, ...], name: str) -> pd.Series:
+    def _join_composite(
+        X: pd.DataFrame, members: tuple[str, ...], name: str
+    ) -> tuple[pd.Series, dict[str, tuple[str, ...]]]:
         """Join the member columns of one composite group into a single column.
 
         Distinct member combinations must stay distinct after joining. Rows where any
         member is missing become missing so the regular handle_missing machinery
-        applies to composites unchanged.
+        applies to composites unchanged. Also returns the joined value of every
+        complete row mapped to its member combination, so a later frame can be
+        checked against the combinations seen at fit time.
         """
         missing = X[list(members)].isna().any(axis=1)
         # Render integral floats like integers: a member fitted as int64 is often float64
@@ -1512,13 +1518,14 @@ class BaseEncoder(BaseEstimator):
         # Rows with a missing member become missing anyway, and pandas >= 3 keeps them
         # as NaN through astype(str), so only complete rows can collide.
         complete = ~missing
-        if len(set(joined[complete])) < len(set(map(tuple, parts[complete].to_numpy()))):
+        combinations = list(map(tuple, parts[complete].to_numpy()))
+        if len(set(joined[complete])) < len(set(combinations)):
             raise ValueError(
                 f'Composite column {name!r} is ambiguous: the "|" separator occurs in '
                 'the data, so distinct value combinations collide after joining.'
             )
         joined[missing] = np.nan
-        return joined
+        return joined, dict(zip(joined[complete], combinations, strict=True))
 
     def _add_composite_columns(self, X: pd.DataFrame) -> pd.DataFrame:
         """Rebuild the synthetic composite columns on the transform input.
@@ -1536,10 +1543,23 @@ class BaseEncoder(BaseEstimator):
                 'composite_cols member columns are missing from the transform input: '
                 f'{missing_inputs}'
             )
-        composites = {
-            name: self._join_composite(X, group, name)
-            for name, group in self.composite_members_.items()
-        }
+        composites = {}
+        fitted_values = getattr(self, '_composite_fitted_values', {})
+        for name, group in self.composite_members_.items():
+            joined, combinations = self._join_composite(X, group, name)
+            # A combination that was not in the fit frame can still join to a
+            # fitted value when the separator occurs in the data (('a', 'b|c')
+            # vs the fitted ('a|b', 'c')); encoding it as the fitted
+            # combination would silently return the wrong category's value.
+            for value, combination in combinations.items():
+                fitted_combination = fitted_values.get(name, {}).get(value)
+                if fitted_combination is not None and fitted_combination != combination:
+                    raise ValueError(
+                        f'Composite column {name!r} is ambiguous: the "|" separator '
+                        'occurs in the data, so distinct value combinations collide '
+                        'after joining.'
+                    )
+            composites[name] = joined
         X = X.drop(columns=[name for name in composites if name in X.columns])
         return pd.concat([X, pd.DataFrame(composites, index=X.index)], axis=1)
 
