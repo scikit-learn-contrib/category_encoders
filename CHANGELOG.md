@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``examples/encoding_examples.py`` now fits categorical encoders and scaling
+  within each cross-validation fold, preventing supervised encoders from using
+  validation-fold targets during evaluation.
+
 * Fix: ``OneHotEncoder`` no longer returns zero columns for a column that was
   all missing at fit time. The column previously encoded to nothing, so
   ``transform`` output had the wrong width and ``inverse_transform`` raised.
