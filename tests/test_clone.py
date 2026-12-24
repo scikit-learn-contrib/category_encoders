@@ -72,6 +72,27 @@ class TestCloneContract(TestCase):
         with pytest.raises(NotFittedError):
             check_is_fitted(cloned)
 
+    def test_clone_of_fitted_ordinal_encoder_refits(self):
+        """A clone of a fitted OrdinalEncoder learns the categories of its own fit data."""
+        encoder = ce.OrdinalEncoder(cols=['A']).fit(pd.DataFrame({'A': ['a', 'b']}))
+        X = pd.DataFrame({'A': ['x', 'y']})
+        assert clone(encoder).fit_transform(X)['A'].tolist() == [1, 2]
+        # the fitted encoder itself still exposes what it learned
+        assert encoder.mapping[0]['mapping'].loc[['a', 'b']].tolist() == [1, 2]
+        assert encoder.get_params()['mapping'] is encoder.mapping
+
+    def test_clone_keeps_supplied_ordinal_mapping(self):
+        """A mapping supplied by the user survives cloning, before and after fit."""
+        X = pd.DataFrame({'A': ['a', 'b']})
+        mapping = [{'col': 'A', 'mapping': {'a': 10, 'b': 20}}]
+        for name, encoder in (
+            ('constructor', ce.OrdinalEncoder(mapping=mapping)),
+            ('fitted', ce.OrdinalEncoder(mapping=mapping).fit(X)),
+            ('set_params', ce.OrdinalEncoder().set_params(mapping=mapping)),
+        ):
+            with self.subTest(name=name):
+                assert clone(encoder).fit_transform(X)['A'].tolist() == [10, 20]
+
     def test_cross_val_predict_with_prefitted_encoder_raises_informative_error(self):
         """Issue #232: cross-validating a wrapper around a pre-fitted encoder explains the clone."""
         data = make_data()
