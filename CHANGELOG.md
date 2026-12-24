@@ -1,11 +1,13 @@
 Unreleased
 ==========
 
-* Fix: ``transform`` no longer silently encodes a composite member combination
-  that was not seen at fit time with the value of a fitted combination, when
-  the ``'|'`` separator occurs in the data (``('a', 'b|c')`` at transform time
-  joining to the fitted ``('a|b', 'c')``). Such collisions now raise a
-  ``ValueError``.
+* Fix: ``PolynomialWrapper`` returns a NumPy array when the wrapped encoder has
+  ``return_df=False``. It raised an ``IndexError`` before.
+
+* Fix: cloning a fitted ``OrdinalEncoder`` no longer carries over the learned
+  mapping. The clone took it for a supplied mapping and never refit, so
+  cross-validating a pipeline that had been fitted before encoded categories
+  missing from that earlier fit as unknown.
 
 * Fix: ``TargetEncoder`` now computes the global and per-group means of
   low-precision floating-point targets in double precision. Intermediate
@@ -466,6 +468,12 @@ v.2.13.0
 * Fix: ``CountEncoder`` no longer raises ``InvalidIndexError`` on integer columns
   holding labels above 2**53. Fitting cast the labels to float64, which merged
   neighbouring values such as ``2**62`` and ``2**62 + 1`` into one duplicate key (#616).
+
+* Fix: ``transform`` no longer silently encodes a composite member combination
+  that was not seen at fit time with the value of a fitted combination, when
+  the ``'|'`` separator occurs in the data (``('a', 'b|c')`` at transform time
+  joining to the fitted ``('a|b', 'c')``). Such collisions now raise a
+  ``ValueError``.
 
 v.2.11.2
 ========
