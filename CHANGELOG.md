@@ -6,6 +6,9 @@ Unreleased
   The rows are matched by index, so a mismatch silently encoded every row as
   NaN or dropped the hierarchy levels.
 
+* Fix: ``PolynomialWrapper`` returns a NumPy array when the wrapped encoder has
+  ``return_df=False``. It raised an ``IndexError`` before.
+
 * Fix: cloning a fitted ``OrdinalEncoder`` no longer carries over the learned
   mapping. The clone took it for a supplied mapping and never refit, so
   cross-validating a pipeline that had been fitted before encoded categories
