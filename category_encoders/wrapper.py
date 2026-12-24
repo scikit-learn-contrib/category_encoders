@@ -217,9 +217,9 @@ class NestedCVWrapper(BaseEstimator, TransformerMixin):
         if an int is given, it is the number of folds of a StratifiedKFold for
         binary and multiclass targets, or of a KFold otherwise (for example
         a continuous target).
-        Test folds must include every input row exactly once. Splitters with
-        missing or repeated test rows, such as TimeSeriesSplit or RepeatedKFold,
-        are not supported.
+        Train and test rows must be disjoint within each split. Test folds
+        must include every input row exactly once. Splitters with missing or
+        repeated test rows, such as TimeSeriesSplit or RepeatedKFold, are not supported.
 
     shuffle: boolean, optional
         whether to shuffle each classes samples before splitting into batches.
@@ -337,6 +337,16 @@ class NestedCVWrapper(BaseEstimator, TransformerMixin):
                 'NestedCVWrapper requires a partition: '
                 'test folds must include each row exactly once.'
             )
+
+        # A complete test partition can still leak targets within a split.
+        held_out = np.zeros(len(X), dtype=bool)
+        for train, test in splits:
+            held_out[test] = True
+            if held_out[train].any():
+                raise ValueError(
+                    'NestedCVWrapper: train and test rows must be disjoint within each split.'
+                )
+            held_out[test] = False
 
         # Get out-of-fold encoding for the training data
         folds = []

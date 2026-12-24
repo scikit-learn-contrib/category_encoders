@@ -68,6 +68,10 @@ Unreleased
   integer targets at risk of overflow before summing. Overflow could produce
   infinite encodings or reverse the sign of a category estimate.
 
+* Fix: ``NestedCVWrapper`` now rejects splits that use a held-out row for
+  training in the same fold. Such splits could leak the row's target into
+  its out-of-fold encoding even when every row was held out exactly once.
+
 * Fix: ``BaseEncoder`` ``min_group_size`` lumping now handles nullable numeric
   dtypes (``Int64``, ``UInt64``, ``Float64``) containing ``pd.NA``. Previously
   ``.fillna(np.nan)`` left ``pd.NA`` unmapped during lumping, so missing rows
