@@ -6,12 +6,18 @@ import warnings
 from abc import abstractmethod
 from dataclasses import dataclass, fields
 from enum import Enum, auto
-from typing import Callable, Hashable, Sequence
+from typing import Callable, Hashable, Iterable, Sequence
 
 import numpy as np
 import pandas as pd
 import sklearn.base
-from pandas.api.types import is_numeric_dtype, is_object_dtype, is_string_dtype
+from pandas.api.types import (
+    is_bool_dtype,
+    is_integer_dtype,
+    is_numeric_dtype,
+    is_object_dtype,
+    is_string_dtype,
+)
 from pandas.core.dtypes.dtypes import CategoricalDtype
 from scipy.sparse import csr_matrix
 from sklearn.base import BaseEstimator
@@ -86,11 +92,8 @@ def get_categorical_cols(df: pd.DataFrame) -> list[str]:
             obj_cols.append(col)
 
     if not obj_cols:
-        msg = (
-            'Warning: No categorical columns found. '
-            "Calling 'transform' will only return input data."
-        )
-        print(msg)
+        msg = "No categorical columns found. Calling 'transform' will only return input data."
+        warnings.warn(msg, stacklevel=4)
 
     return obj_cols
 
@@ -139,19 +142,13 @@ def convert_inputs(
     deep: bool
         Whether to deep-copy `X`.
     """
-    X_alt_index = y.index if isinstance(y, pd.Series) else index
-    X = convert_input(X, columns=columns, deep=deep, index=X_alt_index)
+    X_is_pandas = isinstance(X, (pd.DataFrame, pd.Series))
+    y_is_pandas = isinstance(y, (pd.Series, pd.DataFrame))
+    # Build X and y first and share the index only after the length check,
+    # so a y of the wrong length gets that check's message and not a pandas error.
+    X = convert_input(X, columns=columns, deep=deep, index=None if y_is_pandas else index)
     if y is not None:
-        y = convert_input_vector(y, index=X.index)
-        # N.B.: If either was already pandas, it keeps its index.
-
-        if any(X.index != y.index):
-            msg = (
-                '`X` and `y` both have indexes, but they do not match. If you are shuffling '
-                'your input data on purpose (e.g. via permutation_test_score) use '
-                'np arrays instead of data frames / series'
-            )
-            raise ValueError(msg)
+        y = convert_input_vector(y, index=None)
         if X.shape[0] != y.shape[0]:
             raise ValueError(
                 'The length of X is '
@@ -160,6 +157,19 @@ def convert_inputs(
                 + str(y.shape[0])
                 + '.'
             )
+        # N.B.: If either was already pandas, it keeps its index.
+        if not y_is_pandas:
+            y.index = X.index
+        elif not X_is_pandas:
+            X.index = y.index
+
+        if any(X.index != y.index):
+            msg = (
+                '`X` and `y` both have indexes, but they do not match. If you are shuffling '
+                'your input data on purpose (e.g. via permutation_test_score) use '
+                'np arrays instead of data frames / series'
+            )
+            raise ValueError(msg)
     return X, y
 
 
@@ -255,7 +265,21 @@ def convert_input_vector(y: y_type, index: Sequence) -> pd.Series:
         ):  # single empty column in a matrix
             return pd.Series(y[0], name='target', index=index, dtype=float)
         elif len(y) == 1 and isinstance(y[0], list):  # single column in a matrix
-            return pd.Series(y[0], name='target', index=index, dtype=type(y[0][0]))
+            # Infer like the flat-list branch above, so an int-first mixed
+            # list infers float instead of raising pandas' raw coercion error.
+            # Inference can still land on object -- e.g. a mix of signed and
+            # unsigned numpy integer scalars -- and an object target would be
+            # LabelEncoded into positional codes downstream, so fall back to
+            # the first element's type there; a sub-float64 first element is
+            # never pinned, since that would narrow later values (#652).
+            values = y[0]
+            inferred = pd.Series(values, name='target', index=index)
+            if inferred.dtype != object:
+                return inferred
+            dtype = type(values[0])
+            if dtype in (np.float16, np.float32):
+                return inferred
+            return pd.Series(values, name='target', index=index, dtype=dtype)
         else:
             raise ValueError('Unexpected input shape')
     elif isinstance(y, pd.DataFrame):
@@ -301,6 +325,45 @@ def get_generated_cols(
         [current_cols.remove(c) for c in original_cols if c in current_cols]
 
     return current_cols
+
+
+def get_unique_column_name(
+    name: str,
+    used_names: set[str],
+    reserved: set[str] | None = None,
+    strict: bool = False,
+    collision_message: str | None = None,
+) -> str:
+    """Return a column name that collides with no used or reserved name.
+
+    Parameters
+    ----------
+    name : str
+        The proposed encoded column name.
+    used_names : set of str
+        Previously generated names. Updated with the returned name.
+    reserved : set of str, optional
+        Further names the result must avoid. Unlike `used_names`, the returned
+        name is not added to it.
+    strict : bool
+        Raise ValueError on a collision instead of appending '#' until the name
+        is free.
+    collision_message : str, optional
+        Error text used in strict mode; defaults to a generic message.
+
+    Returns
+    -------
+    str
+        A name that does not duplicate any used or reserved column.
+    """
+    taken = used_names | reserved if reserved else used_names
+    if name in taken:
+        if strict:
+            raise ValueError(collision_message or f'{name!r} is already in use')
+        while name in taken:
+            name += '#'
+    used_names.add(name)
+    return name
 
 
 def flatten_reverse_dict(dict_to_flatten: dict) -> dict:
@@ -380,7 +443,8 @@ def build_min_group_map(
         before calling.
     min_group_name: str or None
         Name of the leftovers group. When None, the names of the lumped labels are
-        joined alphabetically with a `_` delimiter.
+        joined alphabetically with a `_` delimiter, with `#` appended as needed to
+        avoid matching a retained group. An explicit name must not match a retained group.
     combine_min_nan_groups: bool or 'force' or None
         Whether the missing-values group is folded into the leftovers group.
         True folds it in when it is itself below the threshold, 'force' always
@@ -400,29 +464,34 @@ def build_min_group_map(
     else:
         min_groups_idx = (group_sizes < min_group_size) & (~group_sizes.index.isna())
 
-    min_groups_sum = group_sizes.loc[min_groups_idx].sum()
+    min_groups = group_sizes.loc[min_groups_idx]
+    min_groups_sum = min_groups.sum()
 
     if (
         min_groups_sum > 0
-        and min_groups_idx.sum() > 1
+        and len(min_groups) > 1
         and not min_groups_idx.loc[~min_groups_idx.index.isna()].all()
     ):
+        retained_groups = group_sizes.loc[~min_groups_idx]
         if isinstance(min_group_name, str):
-            lumped_name = min_group_name
-        else:
-            lumped_name = '_'.join(
-                [
-                    str(idx)
-                    for idx in group_sizes.loc[min_groups_idx].index.astype(str).sort_values()
-                ]
+            lumped_name = get_unique_column_name(
+                min_group_name,
+                set(),
+                reserved=set(retained_groups.index),
+                strict=True,
+                collision_message=(
+                    f'min_group_name={min_group_name!r} matches a retained category.'
+                ),
             )
-        lumping_map = dict.fromkeys(group_sizes.loc[min_groups_idx].index.tolist(), lumped_name)
+        else:
+            lumped_name = '_'.join(map(str, min_groups.index.astype(str).sort_values()))
+            lumped_name = get_unique_column_name(
+                lumped_name, set(), reserved=set(retained_groups.index)
+            )
+        lumping_map = dict.fromkeys(min_groups.index.tolist(), lumped_name)
+        retained_groups.loc[lumped_name] = min_groups_sum
 
-        if not min_groups_idx.all():
-            group_sizes = group_sizes.loc[~min_groups_idx]
-            group_sizes[lumped_name] = min_groups_sum
-
-        return group_sizes, lumping_map
+        return retained_groups, lumping_map
 
     return group_sizes, {}
 
@@ -463,6 +532,89 @@ def evaluate_handle_callable(
     return result
 
 
+def _composite_label(value: Hashable) -> str:
+    """Render one composite member value as a string that does not depend on its dtype."""
+    if isinstance(value, (float, np.floating)) and float(value).is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def validate_binary_target(y: pd.Series) -> None:
+    """Raise ValueError unless y holds exactly the labels {0, 1} with no missing values.
+
+    Shared contract check for the binary-target encoders (WOEEncoder always;
+    JamesSteinEncoder's model='binary' branch). Booleans and 0.0/1.0 floats are
+    accepted, matching NumPy's truthiness of the labels.
+    """
+    unique = y.unique()
+    if len(unique) != 2:
+        raise ValueError(
+            'The target column y must be binary. But the target contains '
+            + str(len(unique))
+            + ' unique value(s).'
+        )
+    if y.isna().any():
+        raise ValueError('The target column y must not contain missing values.')
+    if np.max(unique) != 1:
+        raise ValueError(
+            'The target column y must be binary with values {0, 1}. '
+            'Value 1 was not found in the target.'
+        )
+    if np.min(unique) != 0:
+        raise ValueError(
+            'The target column y must be binary with values {0, 1}. '
+            'Value 0 was not found in the target.'
+        )
+
+
+def validate_numeric_param(
+    value: float,
+    name: str,
+    minimum: float = 0,
+    exclusive_minimum: bool = False,
+) -> None:
+    """Raise ValueError unless value is a finite real number above the given bound.
+
+    Shared fit-time check for numeric hyperparameters (m, sigma, regularization,
+    smoothing). Validation happens at fit time only: scikit-learn's contract
+    keeps ``__init__`` free of validation so ``set_params``/``clone`` stay trivial.
+    """
+    is_numeric = isinstance(value, NUMERIC_SCALARS)
+    if exclusive_minimum:
+        in_range = is_numeric and minimum < value < float('inf')
+    else:
+        in_range = is_numeric and minimum <= value < float('inf')
+    if not in_range:
+        if exclusive_minimum:
+            raise ValueError(f'{name} must be a finite number strictly bigger than {minimum}')
+        if minimum == 0:
+            raise ValueError(f'{name} must be a finite non-negative number')
+        raise ValueError(f'{name} must be a finite number not less than {minimum}')
+
+
+def validate_positive_int(
+    value: int,
+    name: str,
+    message_suffix: str | None = None,
+) -> None:
+    """Raise ValueError unless value is an integer of at least 1.
+
+    Shared fit-time check for integer hyperparameters (base, n_components).
+    ``bool`` is rejected explicitly even though it subclasses ``int``: a bare
+    ``True`` silently behaving as 1 hides misconfiguration. Validation happens
+    at fit time only: scikit-learn's contract keeps ``__init__`` free of
+    validation so ``set_params``/``clone`` stay trivial.
+    """
+    is_positive_int = (
+        not isinstance(value, bool) and isinstance(value, (int, np.integer)) and value >= 1
+    )
+    if not is_positive_int:
+        message = f'{name} must be a positive integer (got {value!r})'
+        if message_suffix is not None:
+            message = f'{message}; {message_suffix}'
+        raise ValueError(message)
+
+
 def validate_scalar_handle_value(
     value: float,
     mapping: pd.Series | pd.DataFrame,
@@ -484,6 +636,154 @@ def validate_scalar_handle_value(
     return value
 
 
+UNKNOWN_CATEGORY_MESSAGE = 'Unexpected categories found in column {column}'
+
+
+def get_unknown_categories_mask(values: pd.Series, known_categories: object) -> pd.Series:
+    """Return a boolean mask marking the entries of ``values`` unseen in ``known_categories``.
+
+    The comparison runs on object dtype so exact labels survive input dtype
+    differences (#572, #587), and missing values (NaN/None/pd.NA) are never
+    unknown: they carry their own ``handle_missing`` policy.
+    """
+    is_nan = values.isna()
+    known = pd.Index(known_categories, dtype=object, tupleize_cols=False)
+    return ~values.astype(object).isin(known) & ~is_nan
+
+
+def raise_if_unknown_categories(
+    X: pd.DataFrame,
+    cols: Iterable[Hashable],
+    known_categories: dict,
+) -> None:
+    """Raise the canonical unknown-category error for the first column with unseen entries.
+
+    ``known_categories`` maps each column to the labels seen at fit time: the
+    raw fitted categories for encoders checking their input frame directly, or
+    the fitted ordinal codes for encoders checking the ordinal-encoded frame
+    (there an unseen value is the ``UNKNOWN_SENTINEL`` code, which is never
+    among the fitted codes).
+    """
+    for col in cols:
+        if get_unknown_categories_mask(X[col], known_categories[col]).any():
+            raise ValueError(UNKNOWN_CATEGORY_MESSAGE.format(column=col))
+
+
+def normalize_missing(values: pd.Series | pd.Index) -> pd.Series | pd.Index:
+    """Canonicalize the missing representations (NaN, None, pd.NA) of ``values`` to NaN.
+
+    Fitted statistics key missing values by ``np.nan`` (#609), while transform
+    input may carry any pandas missing representation: an object-dtype column
+    is masked so every representation finds the fitted NaN key. For an index
+    (the keys of a supplied mapping) the keys are rewritten instead; the
+    object-dtype fallback keeps a mapping with distinct-but-NaN-equal keys
+    working on pandas 2 and 3, which infer missing-key dtypes differently.
+    """
+    if isinstance(values, pd.Index):
+        if not (values.hasnans or any(key is None for key in values)):
+            return values
+        cleaned = [np.nan if pd.isna(key) else key for key in values]
+        new_index = pd.Index(cleaned)
+        non_null = [key for key in cleaned if not pd.isna(key)]
+        if not new_index.is_unique and len(set(non_null)) == len(non_null):
+            new_index = pd.Index(cleaned, dtype=object)
+        return new_index
+    # Nullable dtypes can leave pd.NA unmatched by the fitted NaN key.
+    # Mapping nullable integers directly can also round large IDs on pandas 2.
+    uses_pd_na = getattr(values.dtype, 'na_value', None) is pd.NA
+    if (values.dtype.kind in 'iu' or uses_pd_na) and values.hasnans:
+        values = values.astype(object)
+    if values.dtype == object:
+        return values.mask(values.isna(), np.nan)
+    return values
+
+
+def append_sentinel_row(data: pd.Series | pd.DataFrame, key, value) -> pd.Series | pd.DataFrame:
+    """Enlarge a code-indexed mapping with one sentinel row, without lossy index promotion.
+
+    ``data.loc[key] = value`` promotes an integer-indexed mapping to float64
+    whenever ``key`` is a missing identity (NaN, None, pd.NA); float64 then
+    collapses distinct labels beyond 2**53 precision and breaks the mapping
+    (#577, #581). Integer- and unsigned-indexed mappings are therefore
+    enlarged by rebuilding their index as object dtype instead. Returns the
+    enlarged mapping, rebuilt or not.
+    """
+    if data.index.dtype.kind in 'iu' and pd.isna(key):
+        labels = pd.Index(list(data.index) + [key], dtype=object)
+        if isinstance(data, pd.DataFrame):
+            data = data.reindex(labels)
+            data.iloc[-1] = value
+            return data
+        return pd.Series(list(data) + [value], index=labels)
+    data.loc[key] = value
+    return data
+
+
+def append_unknown_sentinel(values) -> np.ndarray:
+    """Append the unknown-code sentinel to a fitted label array.
+
+    Centralizes the append so the #577/#581 dtype-promotion hazard (an
+    integer label array silently widened to float64 by a non-integer
+    sentinel) has exactly one implementation to guard.
+    """
+    return np.append(values, UNKNOWN_SENTINEL)
+
+
+def restore_decoded_dtype(values: pd.Series, dtype) -> pd.Series:
+    """Restore the fitted column dtype on decoded values without corrupting NA rows.
+
+    Non-nullable NumPy integer dtypes fail to cast NA rows, and non-nullable
+    NumPy bool coerces ``NaN`` to ``True``. Nullable extension, categorical,
+    floating, string, datetime, and object dtypes represent NA directly.
+    """
+    if dtype is None:
+        return values
+    if (
+        values.isna().any()
+        and not isinstance(dtype, pd.api.extensions.ExtensionDtype)
+        and (is_integer_dtype(dtype) or is_bool_dtype(dtype))
+    ):
+        return values
+    return values.astype(dtype)
+
+
+def prepare_target_for_sum(y: pd.Series) -> pd.Series:
+    """Widen low-precision targets before computing global and per-category sums."""
+    if y.dtype.kind in 'iu' and len(y):
+        # Use Python integers only if a grouped sum could overflow int64.
+        # Converting first to float would round individual large targets.
+        largest = max(abs(int(y.min())), abs(int(y.max())))
+        if largest * len(y) > np.iinfo(np.int64).max:
+            return y.astype(object)
+    elif y.dtype.kind == 'f' and y.dtype.itemsize < 8:
+        return y.astype(float)
+    return y
+
+
+def fit_category_target_map(series: pd.Series, y: pd.Series) -> pd.DataFrame:
+    """Build the per-category ``sum``/``count`` target statistics of one column.
+
+    The returned frame is indexed by the fitted categories, with missing
+    values collected under a trailing NaN key, so transform-time lookups by
+    label find every fitted level. This is the shared map behind the
+    leave-one-out style encoders.
+    """
+    category = pd.Categorical(series)
+
+    categories = category.categories
+    codes = category.codes.copy()
+
+    codes[codes == -1] = len(categories)
+    result = y.groupby(codes).agg(['sum', 'count'])
+    # rename infers float64 from integer labels plus NaN, rounding IDs above 2**53.
+    if len(categories) in result.index and categories.inferred_type == 'integer':
+        labels = pd.Index([*categories, np.nan], dtype=object)
+        result.index = labels.take(result.index)
+        return result
+
+    return result.rename(pd.Series([*categories, np.nan], dtype=object))
+
+
 def finalize_encoding_mapping(
     estimate: pd.Series | pd.DataFrame,
     values: pd.Series,
@@ -497,7 +797,9 @@ def finalize_encoding_mapping(
     step: the row for the unknown code (``UNKNOWN_SENTINEL``) and the row for
     the missing code (``MISSING_SENTINEL``) are filled according to the
     ``handle_unknown`` / ``handle_missing`` strategies. This helper implements
-    that step once; ``estimate`` is modified in place and returned.
+    that step once; the sentinel rows are appended through
+    ``append_sentinel_row``, so a mapping whose enlargement would promote its
+    index dtype is rebuilt instead of corrupted (#577, #581).
 
     Parameters
     ----------
@@ -520,34 +822,76 @@ def finalize_encoding_mapping(
 
     Returns
     -------
-    The finalized mapping (same object as ``estimate``).
+    The finalized mapping (a new object when its index needed rebuilding).
 
     """
     if handle_unknown == 'return_nan':
-        estimate.loc[UNKNOWN_SENTINEL] = np.nan
+        estimate = append_sentinel_row(estimate, UNKNOWN_SENTINEL, np.nan)
     elif handle_unknown == 'value':
-        estimate.loc[UNKNOWN_SENTINEL] = prior
+        estimate = append_sentinel_row(estimate, UNKNOWN_SENTINEL, prior)
     elif callable(handle_unknown):
-        estimate.loc[UNKNOWN_SENTINEL] = evaluate_handle_callable(
-            handle_unknown, np.nan, values, 'handle_unknown'
+        estimate = append_sentinel_row(
+            estimate, UNKNOWN_SENTINEL, evaluate_handle_callable(
+                handle_unknown, np.nan, values, 'handle_unknown'
+            )
         )
     elif isinstance(handle_unknown, NUMERIC_SCALARS):
         validate_scalar_handle_value(handle_unknown, estimate, 'handle_unknown')
-        estimate.loc[UNKNOWN_SENTINEL] = handle_unknown
+        estimate = append_sentinel_row(estimate, UNKNOWN_SENTINEL, handle_unknown)
 
     if handle_missing == 'return_nan':
         estimate.loc[values.loc[np.nan]] = np.nan
     elif handle_missing == 'value':
-        estimate.loc[MISSING_SENTINEL] = prior
+        estimate = append_sentinel_row(estimate, MISSING_SENTINEL, prior)
     elif callable(handle_missing):
-        estimate.loc[MISSING_SENTINEL] = evaluate_handle_callable(
-            handle_missing, np.nan, values, 'handle_missing'
+        estimate = append_sentinel_row(
+            estimate, MISSING_SENTINEL, evaluate_handle_callable(
+                handle_missing, np.nan, values, 'handle_missing'
+            )
         )
     elif isinstance(handle_missing, NUMERIC_SCALARS):
         validate_scalar_handle_value(handle_missing, estimate, 'handle_missing')
-        estimate.loc[MISSING_SENTINEL] = handle_missing
+        estimate = append_sentinel_row(estimate, MISSING_SENTINEL, handle_missing)
 
     return estimate
+
+
+def expand_encoded_columns(
+    X: pd.DataFrame, mapping: list[dict[str, str | pd.DataFrame]]
+) -> pd.DataFrame:
+    """Replace each encoded column by the columns its mapping expands it to.
+
+    Parameters
+    ----------
+    X: pd.DataFrame
+        Ordinally encoded data. It is not modified.
+    mapping: list[dict[str, str | pd.DataFrame]]
+        Column name and encoding matrix, indexed by ordinal value, per encoded column.
+
+    Returns
+    -------
+    pd.DataFrame
+        Data with every encoded column expanded in its original position.
+    """
+    encoded = {}
+    for switch in mapping:
+        col = switch.get('col')
+        # reindex actually applies the mapping
+        encoded[col] = switch.get('mapping').reindex(X[col]).set_index(X.index)
+
+    # Assemble with a single concat: adding one encoded column at a time copies
+    # the growing frame on every step. Neighbouring columns that are not encoded
+    # stay together in one slice.
+    blocks = []
+    start = 0
+    for stop, col in enumerate(X.columns):
+        if col in encoded:
+            blocks += [X.iloc[:, start:stop], encoded[col]]
+            start = stop + 1
+    blocks.append(X.iloc[:, start:])
+
+    # verify_integrity: an encoded name may collide with another output column
+    return pd.concat(blocks, axis=1, verify_integrity=True)
 
 
 class BaseEncoder(BaseEstimator):
@@ -632,8 +976,9 @@ class BaseEncoder(BaseEstimator):
             category-to-ordinal-code mapping.
         handle_unknown: str, int, float, callable or dict of {column : option, ...}.
             how to handle unknown labels at transform time. Options are 'error',
-            'return_nan', 'value' and int. Defaults to None which uses nan behaviour
-            specified at fit time. Passing an int will fill with this int value.
+            'return_nan', 'value' and int. Default 'value', which fills unknown
+            labels with the encoder's default value. Passing an int will fill with
+            this int value.
             Passing a callable fn(value, mapping) computes the encoded value for
             unseen labels once per column when the mapping is finalized during fit
             (with `value` = np.nan). CountEncoder additionally accepts a dict of
@@ -646,12 +991,16 @@ class BaseEncoder(BaseEstimator):
         min_group_name: str, optional
             name of the leftovers group created by `min_group_size`. Default
             None, in which case the names of the lumped categories are joined
-            alphabetically with a `_` delimiter.
+            alphabetically with a `_` delimiter. The generated name is suffixed
+            with `#` as needed to keep it distinct from retained categories. An
+            explicit name that matches a retained category raises `ValueError`.
         combine_min_nan_groups: bool or 'force', optional
             whether the missing-values group is folded into the leftovers group
-            created by `min_group_size`. True folds it in when it is itself below
-            the threshold (the default), 'force' always folds it in, and False
-            never does. 'force' requires `handle_missing` != 'return_nan'.
+            created by `min_group_size`. True (the default) folds it in below
+            the threshold unless `handle_missing` is 'return_nan', 'ignore', or
+            'indicator'. False keeps it separate. 'force' folds it in regardless
+            of size, overrides 'ignore' and 'indicator', and is incompatible
+            with 'return_nan'.
         composite_cols: list of tuples of str
             groups of columns to encode jointly, e.g. [('product', 'color')]. Each group
             becomes one synthetic column, named by joining the member names with '|',
@@ -685,6 +1034,15 @@ class BaseEncoder(BaseEstimator):
         self.composite_cols = composite_cols
         self.keep_components = keep_components
         self._dim = None
+
+    def set_params(self, **params):
+        """Set parameters and refresh column selection when explicitly changed."""
+        super().set_params(**params)
+        if 'cols' in params:
+            self.use_default_cols = self.cols is None
+            self.use_all_cols = isinstance(self.cols, str) and self.cols.lower() == 'all'
+            self._composite_added_cols = []
+        return self
 
     def fit(self, X: X_type, y: y_type | None = None, **kwargs):
         """Fits the encoder according to X and y.
@@ -754,6 +1112,7 @@ class BaseEncoder(BaseEstimator):
 
         # for finding invariant columns transform without y (as is done on the test set)
         self.feature_names_out_ = None  # Issue#437
+        self.invariant_cols = []
         # bypass set_output wrapping here; feature_names_out_ is not ready yet
         prev_output_config = getattr(self, '_sklearn_output_config', None)
         self._sklearn_output_config = {'transform': 'default'}
@@ -858,6 +1217,8 @@ class BaseEncoder(BaseEstimator):
         # ndarray and scipy sparse input expose .shape; flat lists and 1-d arrays
         # become a single column and keep their historical (nameless) behavior
         shape = getattr(X, 'shape', None)
+        if isinstance(X, list) and X and isinstance(X[0], list):
+            shape = np.asarray(X, dtype=object).shape
         if shape is None or len(shape) != 2:
             return None
         if shape[1] != self.n_features_in_:
@@ -867,17 +1228,89 @@ class BaseEncoder(BaseEstimator):
             )
         return self.feature_names_in_
 
+    def _restore_fitted_order(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Put a frame that holds the fitted columns back in the fitted order.
+
+        Without this the output follows the input order, so it no longer matches
+        get_feature_names_out, and with return_df=False the columns of the numpy
+        result silently swap places. Extra pass-through columns (GH #367) are not
+        part of the fit, so they keep their input order after the fitted columns.
+        """
+        fitted = getattr(self, 'feature_names_in_', None)
+        if fitted is None or not df.columns.is_unique:
+            return df
+        if list(df.columns) == list(fitted):
+            return df
+        fitted_set = set(fitted)
+        if not fitted_set.issubset(df.columns):
+            return df
+        extra = [col for col in df.columns if col not in fitted_set]
+        return df[list(fitted) + extra]
+
     def _restore_fitted_dtypes(self, df: pd.DataFrame) -> pd.DataFrame:
         """Restore the fitted dtypes on a positionally re-attached frame (GH #406).
 
         Only object and category columns carry encoding semantics that an ndarray
         loses when rebuilt into a DataFrame; numeric dtypes survive unchanged.
+        Retain unseen values so the fitted encoder can apply its unknown policy.
         """
         for position, dtype in enumerate(self.feature_dtypes_in_):
             column = df.columns[position]
+            if isinstance(dtype, CategoricalDtype):
+                incoming = pd.Index(df[column].dropna().unique())
+                new_categories = incoming[~incoming.isin(dtype.categories)]
+                if not new_categories.empty:
+                    dtype = CategoricalDtype(
+                        dtype.categories.append(new_categories), ordered=dtype.ordered
+                    )
             if is_object_dtype(dtype) or isinstance(dtype, CategoricalDtype):
                 df[column] = df[column].astype(dtype)
         return df
+
+    def _inverse_transform_prologue(self, X_in: X_type) -> tuple[pd.DataFrame, list]:
+        """Shared prologue for the inverse_transform implementations of subclasses.
+
+        Fails fast on an unfitted encoder, then unites the input into a deep-copied
+        DataFrame that re-attaches the fitted output names for arraylike input.
+
+        Returns
+        -------
+        (X, cols): the united deep copy and its column names as a list.
+        """
+        # fail fast
+        if self._dim is None:
+            raise ValueError('Must train encoder before it can be used to inverse_transform data')
+
+        self._validate_inverse_transform_width(X_in)
+
+        # unite the type into pandas dataframe. This makes the input size detection code easier
+        # and make a deep copy
+        X = convert_input(X_in, columns=self.feature_names_out_, deep=True)
+        return X, X.columns.tolist()
+
+    def _validate_inverse_transform_width(self, X_in: X_type) -> None:
+        """Name the actual and expected width of encoded input before decoding it.
+
+        A frame of the wrong width otherwise fails deep inside the decoder or in
+        `convert_input` with a column-count or lookup error that does not say what
+        to fix. Encoders that drop invariant columns legitimately accept a narrower
+        frame, so they keep their own message for that case.
+        """
+        if getattr(self, 'drop_invariant', False):
+            return
+
+        expected_width = len(self.feature_names_out_)
+        shape = getattr(X_in, 'shape', None)
+        if shape is None and isinstance(X_in, (list, tuple)):
+            shape = np.asarray(X_in, dtype=object).shape
+        if shape is not None and len(shape) == 2 and shape[1] != expected_width:
+            raise ValueError(
+                f'Unexpected input dimension {shape[1]}, expected {expected_width}'
+            )
+
+    def _inverse_transform_output(self, X: pd.DataFrame) -> np.ndarray | pd.DataFrame:
+        """Shape a decoded frame per the return_df contract."""
+        return X if self.return_df else X.to_numpy()
 
     def _drop_invariants(
         self, df: pd.DataFrame, override_return_df: bool
@@ -905,7 +1338,10 @@ class BaseEncoder(BaseEstimator):
         elif self.use_default_cols:
             self.cols = get_categorical_cols(X)
         else:
-            self.cols = convert_cols_to_list(self.cols)
+            # build a new list, so the caller's list is never touched, and leave out
+            # the columns a previous fit appended for composite_cols
+            added = getattr(self, '_composite_added_cols', [])
+            self.cols = [col for col in convert_cols_to_list(self.cols) if col not in added]
 
     def _validate_min_group_params(self) -> None:
         """Raise ValueError when the min_group_size lumping parameters conflict."""
@@ -925,6 +1361,12 @@ class BaseEncoder(BaseEstimator):
                 "'combine_min_nan_groups' == 'force'."
             )
 
+    @staticmethod
+    def _normalize_for_lumping(values: pd.Series) -> pd.Series:
+        """Cast to object with canonical np.nan missing markers for lumping."""
+        normalized = values.astype(object)
+        return normalized.mask(normalized.isna(), np.nan)
+
     def _fit_min_group_lumping(self, X: pd.DataFrame) -> dict[str, dict]:
         """Learn per-column lumping maps from min_group_size / min_group_name.
 
@@ -937,11 +1379,14 @@ class BaseEncoder(BaseEstimator):
         if self.min_group_size is None:
             return {}
 
-        # None resolves to the library default: fold the missing group in when it
-        # is itself below the threshold (matching CountEncoder's resolution).
+        # Match CountEncoder's default, while deferring to the missing-value
+        # policy when inclusion in the leftovers group is conditional.
         combine_nan = (
             self.combine_min_nan_groups if self.combine_min_nan_groups is not None else True
         )
+        if combine_nan is True and self.handle_missing in ('return_nan', 'ignore', 'indicator'):
+            combine_nan = False
+
         # int is an absolute group size, a float a fraction of the number of rows
         threshold = self.min_group_size
         if isinstance(threshold, float):
@@ -949,8 +1394,8 @@ class BaseEncoder(BaseEstimator):
 
         lumping = {}
         for col in self.cols:
-            # normalize None to NaN so both spellings of missing share one group
-            group_sizes = X[col].fillna(np.nan).value_counts(dropna=False)
+            # normalize None and pd.NA to np.nan so all missing spellings share one group
+            group_sizes = self._normalize_for_lumping(X[col]).value_counts(dropna=False)
             _, lumping_map = build_min_group_map(
                 group_sizes, threshold, self.min_group_name, combine_nan
             )
@@ -961,8 +1406,16 @@ class BaseEncoder(BaseEstimator):
     def _apply_min_group_lumping(self, X: pd.DataFrame) -> None:
         """Fold the labels of `X` into their lumped groups, in place."""
         for col, lumping_map in self.min_group_lumping_.items():
-            # normalize None to NaN so both spellings of missing share one group
-            X[col] = X[col].fillna(np.nan).map(lumping_map).fillna(X[col])
+            # normalize None and pd.NA to np.nan so all missing spellings share one group
+            normalized = self._normalize_for_lumping(X[col])
+            lookup = pd.Series(
+                list(lumping_map.values()),
+                index=pd.Index(list(lumping_map.keys()), dtype=object, tupleize_cols=False),
+                dtype=object,
+            )
+            mapped = normalized.map(lookup)
+            X[col] = mapped.where(mapped.notna(), normalized)
+
     def _apply_composite_cols(self, X: pd.DataFrame) -> pd.DataFrame:
         """Validate composite_cols and append one synthetic '|'-joined column per group.
 
@@ -972,6 +1425,7 @@ class BaseEncoder(BaseEstimator):
         Returns a new frame; the caller's X is never mutated.
         """
         self.composite_members_ = {}
+        self._composite_added_cols = []
         if not self.composite_cols:
             return X
 
@@ -988,14 +1442,14 @@ class BaseEncoder(BaseEstimator):
             self.composite_members_[name] = tuple(group)
 
         X = pd.concat([X, pd.DataFrame(composites, index=X.index)], axis=1)
-        for name in composites:
-            if name not in self.cols:
-                self.cols.append(name)
+        added = [name for name in composites if name not in self.cols]
         if self.keep_components:
             for group in self.composite_members_.values():
                 for member in group:
-                    if member not in self.cols:
-                        self.cols.append(member)
+                    if member not in self.cols and member not in added:
+                        added.append(member)
+        self.cols = [*self.cols, *added]
+        self._composite_added_cols = added
         return X
 
     def _validate_composite_cols(self, X: pd.DataFrame) -> list[tuple[str, ...]]:
@@ -1037,16 +1491,25 @@ class BaseEncoder(BaseEstimator):
         member is missing become missing so the regular handle_missing machinery
         applies to composites unchanged.
         """
-        parts = X[list(members)].astype(str)
+        missing = X[list(members)].isna().any(axis=1)
+        # Render integral floats like integers: a member fitted as int64 is often float64
+        # at transform time (one missing value is enough), and str(1.0) != str(1).
+        parts = pd.DataFrame(
+            {member: X[member].astype(object).map(_composite_label) for member in members},
+            index=X.index,
+        )
         joined = parts[members[0]]
         for member in members[1:]:
             joined = joined + '|' + parts[member]
-        if len(set(joined)) < len(set(map(tuple, parts.to_numpy()))):
+        # Rows with a missing member become missing anyway, and pandas >= 3 keeps them
+        # as NaN through astype(str), so only complete rows can collide.
+        complete = ~missing
+        if len(set(joined[complete])) < len(set(map(tuple, parts[complete].to_numpy()))):
             raise ValueError(
                 f'Composite column {name!r} is ambiguous: the "|" separator occurs in '
                 'the data, so distinct value combinations collide after joining.'
             )
-        joined[X[list(members)].isna().any(axis=1)] = np.nan
+        joined[missing] = np.nan
         return joined
 
     def _add_composite_columns(self, X: pd.DataFrame) -> pd.DataFrame:
@@ -1118,7 +1581,7 @@ class BaseEncoder(BaseEstimator):
         """
         in_feats = getattr(self, 'feature_names_in_', None)
         if isinstance(in_feats, list):
-            in_feats = np.array(in_feats)
+            in_feats = pd.Index(in_feats, dtype=object, tupleize_cols=False).to_numpy()
         if not isinstance(in_feats, np.ndarray):
             raise NotFittedError('Estimator has to be fitted to return feature names.')
         else:
@@ -1171,6 +1634,8 @@ class SupervisedTransformerMixin(sklearn.base.TransformerMixin):
         X, y = convert_inputs(X, y, columns=columns, deep=True)
         if columns is not None:
             X = self._restore_fitted_dtypes(X)
+        else:
+            X = self._restore_fitted_order(X)
         X = self._add_composite_columns(X)
         self._check_transform_inputs(X)
         if y is not None and self.lab_encoder_ is not None:
@@ -1229,6 +1694,8 @@ class UnsupervisedTransformerMixin(sklearn.base.TransformerMixin):
         X = convert_input(X, columns=columns, deep=True)
         if columns is not None:
             X = self._restore_fitted_dtypes(X)
+        else:
+            X = self._restore_fitted_order(X)
         self._check_transform_inputs(X)
 
         if not list(self.cols):

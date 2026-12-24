@@ -102,6 +102,29 @@ class TestTargetEncoder(TestCase):
             },
         }
 
+    def test_row_list_preserves_distinct_target_means(self):
+        """A row list must not cast later targets to the precision of its first value."""
+        train = pd.DataFrame({'region': ['north', 'north', 'south', 'south']})
+        targets = [np.float16(2048), 2048.0, 2049.0, 2049.0]
+        test = pd.DataFrame({'region': ['south', 'north', 'west']})
+
+        expected = encoders.TargetEncoder(cols=['region']).fit(train, targets).transform(test)
+        actual = encoders.TargetEncoder(cols=['region']).fit(train, [targets]).transform(test)
+
+        self.assertEqual(actual['region'].nunique(), 3)
+        pd.testing.assert_frame_equal(actual, expected, check_exact=True)
+
+    def test_row_list_keeps_mixed_integer_targets_numeric(self):
+        """Mixing signed and unsigned integers should not turn targets into labels."""
+        train = pd.DataFrame({'region': ['north', 'north', 'south', 'south']})
+        targets = [np.int8(10), np.uint8(10), np.int8(20), np.uint8(20)]
+        test = pd.DataFrame({'region': ['north', 'south', 'west']})
+        encoder = encoders.TargetEncoder(cols=['region'], min_samples_leaf=2, smoothing=1)
+
+        actual = encoder.fit(train, [targets]).transform(test)
+
+        self.assertEqual(actual['region'].tolist(), [12.5, 17.5, 15.0])
+
     def test_target_encoder(self):
         """Test that no error occurs when calling the target encoder."""
         np_X = th.create_array(n_rows=100)
@@ -296,7 +319,7 @@ class TestTargetEncoder(TestCase):
             },
             columns=pd.Index(['hello', 'world']),
         )
-        cols = df.select_dtypes(include='object').columns
+        cols = pd.Index(['hello'])
 
         self.hierarchical_map = {
             'hello': {'A': ('a', 'b'), 'B': ('c', 'd')},
@@ -356,17 +379,25 @@ class TestTargetEncoder(TestCase):
         self.assertAlmostEqual(0.5, values[8], delta=1e-4)
         self.assertAlmostEqual(0.3172, values[12], delta=1e-4)
 
+    def test_hierarchy_integer_column(self):
+        """Use the original integer label for both the input and the hierarchy."""
+        values = np.array(list('abcd')).reshape(-1, 1)
+        groups = {'north': ('a', 'b'), 'south': ('c', 'd')}
+        low = 0.25 / (1 + np.exp(1))
+        for col, X in [(0, values), (42, pd.DataFrame(values, columns=[42]))]:
+            with self.subTest(col=col):
+                enc = encoders.TargetEncoder(
+                    cols=[col], hierarchy={col: groups}, min_samples_leaf=1, smoothing=1
+                )
+                result = enc.fit_transform(X, [0, 0, 1, 1])
+                np.testing.assert_allclose(result[col], [low, low, 1 - low, 1 - low])
+
     def test_hierarchy_error(self):
         """Test that an error is raised when the hierarchy dictionary is invalid."""
-        hierarchical_map = {'Plant': {'Flower': {'Rose': ('Pink', 'Yellow', 'Red')}, 'Tree': 'Ash'}}
-        with self.assertRaises(ValueError):
-            encoders.TargetEncoder(
-                verbose=1,
-                smoothing=2,
-                min_samples_leaf=2,
-                hierarchy=hierarchical_map,
-                cols=['Plant'],
-            )
+        groups = {'Flower': {'Rose': ('Pink', 'Yellow', 'Red')}, 'Tree': 'Ash'}
+        for col in ['Plant', 0]:
+            with self.subTest(col=col), self.assertRaises(ValueError):
+                encoders.TargetEncoder(hierarchy={col: groups}, cols=[col])
 
     def test_trivial_hierarchy(self):
         """Test that a trivial hierarchy works."""
@@ -496,6 +527,54 @@ class TestTargetEncoder(TestCase):
                 verbose=1, smoothing=2, min_samples_leaf=2, hierarchy=hierarchical_map
             )
 
+    def test_hierarchy_with_missing_values_does_not_depend_on_row_order(self):
+        """Test that a missing value seen early does not shift the hierarchical priors."""
+        hierarchical_map = {'Animal': {'Feline': ('Cat', 'Tiger'), 'Canine': ('Dog', 'Wolf')}}
+        animals = ['Cat', np.nan, 'Dog', 'Tiger', 'Wolf', 'Cat']
+        X = pd.DataFrame({'Animal': animals + ['Dog', np.nan, 'Tiger', 'Wolf', 'Cat', 'Dog']})
+        y = pd.Series([1, 0, 0, 1, 0, 1, 0, 0, 1, 1, 1, 0])
+        X_test = pd.DataFrame({'Animal': ['Cat', 'Tiger', 'Dog', 'Wolf']})
+
+        def fitted_values(rows):
+            enc = encoders.TargetEncoder(
+                smoothing=1, min_samples_leaf=2, hierarchy=hierarchical_map, cols=['Animal']
+            )
+            enc.fit(X.iloc[rows].reset_index(drop=True), y.iloc[rows].reset_index(drop=True))
+            return enc.transform(X_test)['Animal'].to_numpy()
+
+        missing_first = fitted_values([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+        missing_last = fitted_values([0, 2, 3, 4, 5, 6, 8, 9, 10, 11, 1, 7])
+        np.testing.assert_allclose(missing_first, missing_last)
+        np.testing.assert_allclose(missing_first, [0.9936, 0.9881, 0.0576, 0.3571], atol=1e-4)
+
+    def test_hierarchy_leaf_alias_with_reversed_codes(self):
+        """A one-to-one city alias must not add a second round of smoothing."""
+        X = pd.DataFrame({'city': list('aabbccdd')})
+        y = pd.Series([0, 0, 0, 1, 1, 0, 1, 1])
+        alias = pd.Categorical(list('AABBCCDD'), categories=list('DCBA'), ordered=True)
+
+        def encode(hierarchy):
+            return encoders.TargetEncoder(
+                cols=['city'], min_samples_leaf=2, smoothing=1, hierarchy=hierarchy
+            ).fit_transform(X, y)
+
+        result = encode(pd.DataFrame({'HIER_city_1': alias}))
+        np.testing.assert_allclose(result['city'], [0.25, 0.25, 0.5, 0.5, 0.5, 0.5, 0.75, 0.75])
+
+        regions = pd.DataFrame({'HIER_city_1': list('NNNNSSSS')})
+        pd.testing.assert_frame_equal(encode(regions.assign(HIER_city_2=alias)), encode(regions))
+
+    def test_hierarchy_dataframe_missing_values_under_several_parents(self):
+        """Test a columnwise hierarchy where missing values belong to different parents."""
+        X = pd.DataFrame({'A': ['a', np.nan, 'b', 'c', np.nan, 'a', 'b', 'c']})
+        hierarchy = pd.DataFrame({'HIER_A_1': ['P', 'P', 'P', 'Q', 'Q', 'P', 'P', 'Q']})
+        y = pd.Series([1, 0, 1, 0, 1, 1, 0, 0])
+        enc = encoders.TargetEncoder(
+            smoothing=1, min_samples_leaf=2, hierarchy=hierarchy, cols=['A']
+        ).fit(X, y)
+        values = enc.transform(pd.DataFrame({'A': ['a', 'b', 'c']}))['A'].to_numpy()
+        np.testing.assert_allclose(values, [0.7976, 0.5476, 0.1891], atol=1e-4)
+
     def test_hierarchy_mapping_cols_missing(self):
         """Test that an error is raised when the dataframe is missing the hierarchy column."""
         X = ['N', 'N', 'NE', 'NE', 'NE', 'SE', 'SE', 'S', 'S', 'S', 'S', 'W', 'W', 'W', 'W', 'W']
@@ -540,3 +619,41 @@ class TestTargetEncoder(TestCase):
 
         # Compare the results
         np.testing.assert_array_almost_equal(encoder_values, columntransformer_encoder_values, decimal=4)
+
+
+class TestTargetEncoderParameterValidation(TestCase):
+    """Invalid smoothing / min_samples_leaf values are rejected at fit time.
+
+    The blend weight is expit((n - min_samples_leaf) / smoothing), so a
+    negative smoothing inverts the shrinkage (large categories are pulled
+    toward the prior more than small ones) and a NaN in either parameter
+    silently turns every encoded value into NaN.
+    """
+
+    def setUp(self):
+        """Set up the test case."""
+        self.train = pd.DataFrame({'city': ['chicago', 'denver', 'chicago', 'denver']})
+        self.target = [1, 0, 1, 0]
+
+    def test_smoothing_must_be_finite_and_positive(self):
+        """Non-positive or non-finite smoothing is rejected."""
+        for smoothing in (0, -5, float('nan'), float('inf')):
+            with self.subTest(smoothing=smoothing):
+                with self.assertRaisesRegex(ValueError, 'smoothing'):
+                    encoders.TargetEncoder(smoothing=smoothing).fit(self.train, self.target)
+
+    def test_min_samples_leaf_must_be_finite_and_non_negative(self):
+        """Negative or non-finite min_samples_leaf is rejected."""
+        for min_samples_leaf in (-1, float('nan'), float('inf')):
+            with self.subTest(min_samples_leaf=min_samples_leaf):
+                with self.assertRaisesRegex(ValueError, 'min_samples_leaf'):
+                    encoders.TargetEncoder(min_samples_leaf=min_samples_leaf).fit(
+                        self.train, self.target
+                    )
+
+    def test_valid_parameters_still_fit(self):
+        """Boundary-valid parameters still fit and produce no NaNs."""
+        result = encoders.TargetEncoder(min_samples_leaf=0, smoothing=1).fit_transform(
+            self.train, self.target
+        )
+        self.assertFalse(result['city'].isna().any())

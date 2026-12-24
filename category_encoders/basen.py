@@ -1,6 +1,5 @@
 """BaseX encoding."""
 
-import re
 import warnings
 from typing import Any
 
@@ -63,6 +62,23 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         options are 'error', 'return_nan', 'value', and 'indicator'. The default is 'value'.
         Warning: if indicator is used, an extra column will be added in if the transform matrix
         has nan values. This can cause unexpected changes in dimension in some cases.
+
+    min_group_size: int or float, optional
+        minimum group size needed for a category to be encoded as its own
+        group; smaller categories are lumped into a single "leftovers" group
+        before fitting. An int is an absolute group size, a float is a
+        fraction of the number of rows. Default None, which disables lumping.
+    min_group_name: str, optional
+        name of the leftovers group created by `min_group_size`. Default
+        None, in which case the names of the lumped categories are joined
+        alphabetically with a `_` delimiter. The generated name is suffixed
+        with `#` as needed to keep it distinct from retained categories. An
+        explicit name that matches a retained category raises `ValueError`.
+    combine_min_nan_groups: bool or 'force', optional
+        whether the missing-values group is folded into the leftovers group
+        created by `min_group_size`. True folds it in when it is itself below
+        the threshold (the default), 'force' always folds it in, and False
+        never does. 'force' requires `handle_missing` != 'return_nan'.
 
     Example
     -------
@@ -140,6 +156,11 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         self.base = base
 
     def _fit(self, X, y=None, **kwargs):
+        util.validate_positive_int(
+            self.base,
+            "'base'",
+            message_suffix='base=1 is one-hot encoding and base=2 is binary encoding.',
+        )
         # train an ordinal pre-encoder
         self.ordinal_encoder = OrdinalEncoder(
             verbose=self.verbose, cols=self.cols, handle_unknown='value', handle_missing='value'
@@ -167,7 +188,7 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                 values = values[values > 0]
 
             if self.handle_unknown == 'indicator':
-                values = np.append(values, util.UNKNOWN_SENTINEL)
+                values = util.append_unknown_sentinel(values)
 
             digits = self.calc_required_digits(values)
             X_unique = pd.DataFrame(
@@ -176,8 +197,10 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                 data=np.array([self.col_transform(x, digits) for x in range(1, len(values) + 1)]),
             )
 
+            # pass the fitted ordinal mapping: `values` may be a plain array here
+            # after the indicator code was appended, and has no category labels
             X_unique = util.finalize_encoding_mapping(
-                X_unique, values, self.handle_unknown, self.handle_missing, 0
+                X_unique, switch.get('mapping'), self.handle_unknown, self.handle_missing, 0
             )
 
             mappings_out.append({'col': col, 'mapping': X_unique})
@@ -188,8 +211,13 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         X_out = self.ordinal_encoder.transform(X)
 
         if self.handle_unknown == 'error':
-            if X_out[self.cols].isin([util.UNKNOWN_SENTINEL]).any().any():
-                raise ValueError('Columns to be encoded cannot contain new values')
+            util.raise_if_unknown_categories(
+                X_out,
+                self.cols,
+                known_categories={
+                    m['col']: m['mapping'].to_numpy() for m in self.ordinal_encoder.mapping
+                },
+            )
 
         X_out = self.basen_encode(X_out, cols=self.cols)
         return X_out
@@ -207,13 +235,7 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         p: array, the same size of X_in
 
         """
-        # fail fast
-        if self._dim is None:
-            raise ValueError('Must train encoder before it can be used to inverse_transform data')
-
-        # unite the type into pandas dataframe. This makes the input size detection code easier
-        # and make a deep copy
-        X = util.convert_input(X_in, columns=self.feature_names_out_, deep=True)
+        X, _ = self._inverse_transform_prologue(X_in)
 
         if self.drop_invariant and self.invariant_cols:
             raise ValueError(
@@ -227,12 +249,14 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             raise ValueError(f'Unexpected input dimension {X.shape[1]}, expected {self._dim}')
 
         if not list(self.cols):
-            return X if self.return_df else X.to_numpy()
+            return self._inverse_transform_output(X)
 
         for switch in self.ordinal_encoder.mapping:
             column_mapping = switch.get('mapping')
             inverse = pd.Series(data=column_mapping.index, index=column_mapping.array)
-            X[switch.get('col')] = X[switch.get('col')].map(inverse).astype(switch.get('data_type'))
+            X[switch.get('col')] = util.restore_decoded_dtype(
+                X[switch.get('col')].map(inverse), switch.get('data_type')
+            )
 
             if self.handle_unknown == 'return_nan' and self.handle_missing == 'return_nan':
                 for col in self.cols:
@@ -243,7 +267,7 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                             stacklevel=4,
                         )
 
-        return X if self.return_df else X.to_numpy()
+        return self._inverse_transform_output(X)
 
     def calc_required_digits(self, values: list) -> int:
         """Figure out how many digits we need to represent the classes present.
@@ -280,22 +304,7 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         dummies : DataFrame
 
         """
-        X = X_in.copy(deep=True)
-
-        cols = X.columns.tolist()
-
-        for switch in self.mapping:
-            col = switch.get('col')
-            mod = switch.get('mapping')
-
-            base_df = mod.reindex(X[col])
-            base_df = base_df.set_index(X.index)
-            X = pd.concat([base_df, X], axis=1)
-
-            old_column_index = cols.index(col)
-            cols[old_column_index : old_column_index + 1] = mod.columns
-
-        return X.reindex(columns=cols)
+        return util.expand_encoded_columns(X_in, self.mapping)
 
     def basen_to_integer(self, X: pd.DataFrame, cols, base):
         """
@@ -318,21 +327,43 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         out_cols = X.columns.tolist()
 
         for col in cols:
-            col_list = [
-                col0 for col0 in out_cols if re.match(re.escape(str(col)) + '_\\d+', str(col0))
-            ]
+            col_mapping = next(m['mapping'] for m in self.mapping if m['col'] == col)
+            col_list = col_mapping.columns.tolist()
             insert_at = out_cols.index(col_list[0])
 
-            if base == 1:
-                value_array = np.array([int(col0.split('_')[-1]) for col0 in col_list])
-            else:
-                len0 = len(col_list)
-                value_array = np.array([base ** (len0 - 1 - i) for i in range(len0)])
-            X.insert(insert_at, col, np.dot(X[col_list].values, value_array.T))
+            decoded = self._decode_digits(X[col_list], col_mapping, base)
+            X.insert(insert_at, col, decoded)
             X = X.drop(col_list, axis=1)
             out_cols = X.columns.tolist()
 
         return X
+
+    def _decode_digits(self, X_digits: pd.DataFrame, col_mapping: pd.DataFrame, base: int):
+        """Decode one column's digit matrix back to its ordinal values.
+
+        Subclasses whose code words are not positional values (Gray) override
+        this to inject their own code-word-to-value decode.
+
+        Parameters
+        ----------
+        X_digits : DataFrame
+            The digit columns of one encoded column, in order.
+        col_mapping : DataFrame
+            The fitted mapping for the column, indexed by ordinal value.
+        base : int
+            The base of the transform.
+
+        Returns
+        -------
+        numerical: array-like of ordinal values, one per row of ``X_digits``
+
+        """
+        if base == 1:
+            value_array = np.array([int(col0.split('_')[-1]) for col0 in X_digits.columns])
+        else:
+            len0 = len(X_digits.columns)
+            value_array = np.array([base ** (len0 - 1 - i) for i in range(len0)])
+        return np.dot(X_digits.values, value_array.T)
 
     def col_transform(self, col, digits):
         """The lambda body to transform the column values."""

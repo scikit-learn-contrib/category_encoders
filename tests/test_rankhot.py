@@ -110,6 +110,30 @@ class TestRankHotEncoder(TestCase):
         inv_tf = enc.inverse_transform(t_f)
         th.verify_inverse_transform(X, inv_tf)
 
+    def test_inverse_transform_arraylike(self):
+        """Inverse transform accepts the ndarray produced by ``return_df=False``."""
+        df = pd.DataFrame(
+            {'a': ['x', 'y', 'z', 'x'], 'b': ['p', 'q', 'p', 'r'], 'keep': [1, 2, 3, 4]}
+        )
+        enc = encoders.RankHotEncoder(cols=['a', 'b'], return_df=False)
+        encoded = enc.fit_transform(df)
+        self.assertIsInstance(encoded, np.ndarray)
+        restored = enc.inverse_transform(encoded)
+        self.assertIsInstance(restored, np.ndarray)
+        np.testing.assert_array_equal(restored, df.to_numpy())
+        restored_list = enc.inverse_transform(encoded.tolist())
+        self.assertIsInstance(restored_list, np.ndarray)
+        np.testing.assert_array_equal(restored_list, df.to_numpy())
+
+    def test_inverse_transform_cols_not_in_frame_order(self):
+        """Inverse transform restores every column when cols differ from the frame order."""
+        df = pd.DataFrame(
+            {'a': ['x', 'y', 'z', 'x'], 'b': ['p', 'q', 'p', 'r'], 'keep': [1, 2, 3, 4]}
+        )
+        enc = encoders.RankHotEncoder(cols=['b', 'a'])
+        restored = enc.inverse_transform(enc.fit_transform(df))
+        pd.testing.assert_frame_equal(restored, df)
+
     def test_order(self):
         """Test that the mapping is independent of the order of the input data.
 
@@ -166,6 +190,50 @@ class TestRankHotEncoder(TestCase):
 
         self.assertEqual(len(with_missing.columns), len(without_missing.columns) + 1)
 
+    def test_handle_missing_return_nan_omits_sentinel_column(self):
+        """handle_missing='return_nan' does not add a rank column for the missing sentinel."""
+        train = pd.DataFrame({'grade': ['A', 'B']})
+        test = pd.DataFrame({'grade': ['A', 'B', np.nan]})
+
+        enc = encoders.RankHotEncoder(handle_missing='return_nan')
+        enc.fit(train)
+        out = enc.transform(test)
+
+        self.assertListEqual(list(out.columns), ['grade_1', 'grade_2'])
+        np.testing.assert_array_equal(out.iloc[0].to_numpy(), [1.0, 0.0])
+        np.testing.assert_array_equal(out.iloc[1].to_numpy(), [1.0, 1.0])
+        self.assertTrue(out.iloc[2].isna().all())
+
+        enc_named = encoders.RankHotEncoder(handle_missing='return_nan', use_cat_names=True)
+        out_named = enc_named.fit_transform(train)
+        self.assertListEqual(list(out_named.columns), ['grade_A', 'grade_B'])
+
+    def test_handle_missing_ignore_with_unknown_return_nan(self):
+        """handle_missing='ignore' zero-fills NaN even when handle_unknown='return_nan'."""
+        train = pd.DataFrame({'grade': ['A', 'B', np.nan]})
+        test = pd.DataFrame({'grade': ['A', 'unseen', np.nan]})
+
+        enc = encoders.RankHotEncoder(handle_missing='ignore', handle_unknown='return_nan')
+        enc.fit(train)
+        out = enc.transform(test)
+
+        np.testing.assert_array_equal(out.iloc[0].to_numpy(), [1.0, 0.0])
+        self.assertTrue(out.iloc[1].isna().all())
+        np.testing.assert_array_equal(out.iloc[2].to_numpy(), [0.0, 0.0])
+
+    def test_handle_missing_value_clean_fit_with_unknown_return_nan(self):
+        """Unseen NaN with handle_missing='value' zero-fills when handle_unknown='return_nan'."""
+        train = pd.DataFrame({'grade': ['A', 'B']})
+        test = pd.DataFrame({'grade': ['A', 'unseen', np.nan]})
+
+        enc = encoders.RankHotEncoder(handle_missing='value', handle_unknown='return_nan')
+        enc.fit(train)
+        out = enc.transform(test)
+
+        np.testing.assert_array_equal(out.iloc[0].to_numpy(), [1.0, 0.0])
+        self.assertTrue(out.iloc[1].isna().all())
+        np.testing.assert_array_equal(out.iloc[2].to_numpy(), [0.0, 0.0])
+
 
 class TestRankHotHardening(TestCase):
     """Hardening tests for RankHotEncoder mutation survivors."""
@@ -204,3 +272,12 @@ class TestRankHotHardening(TestCase):
         restored = enc.inverse_transform(unknown)
         self.assertNotEqual(restored['x'].iloc[0], restored['x'].iloc[0])
 
+    def test_transform_empty_frame(self):
+        """Transforming a frame with no rows returns an empty frame with the encoded columns."""
+        df = pd.DataFrame({'x': ['a', 'b', 'c', 'a'], 'y': ['p', 'q', 'p', 'q']})
+        enc = encoders.RankHotEncoder(cols=['x', 'y'])
+        enc.fit(df)
+        expected_columns = enc.transform(df).columns
+        encoded = enc.transform(df.iloc[:0])
+        self.assertEqual(len(encoded), 0)
+        self.assertListEqual(list(encoded.columns), list(expected_columns))

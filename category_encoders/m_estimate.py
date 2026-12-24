@@ -50,7 +50,24 @@ class MEstimateEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         standard deviation (spread or "width") of the normal distribution.
     m: float
         this is the "m" in the m-probability estimate. Higher value of m results into stronger
-        shrinking. M is non-negative.
+        shrinking. M must be finite and non-negative.
+
+    min_group_size: int or float, optional
+        minimum group size needed for a category to be encoded as its own
+        group; smaller categories are lumped into a single "leftovers" group
+        before fitting. An int is an absolute group size, a float is a
+        fraction of the number of rows. Default None, which disables lumping.
+    min_group_name: str, optional
+        name of the leftovers group created by `min_group_size`. Default
+        None, in which case the names of the lumped categories are joined
+        alphabetically with a `_` delimiter. The generated name is suffixed
+        with `#` as needed to keep it distinct from retained categories. An
+        explicit name that matches a retained category raises `ValueError`.
+    combine_min_nan_groups: bool or 'force', optional
+        whether the missing-values group is folded into the leftovers group
+        created by `min_group_size`. True folds it in when it is itself below
+        the threshold (the default), 'force' always folds it in, and False
+        never does. 'force' requires `handle_missing` != 'return_nan'.
 
     Example
     -------
@@ -146,6 +163,9 @@ class MEstimateEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         self.m = m
 
     def _fit(self, X, y, **kwargs):
+        util.validate_numeric_param(self.m, 'm')
+        util.validate_numeric_param(self.sigma, 'sigma')
+
         self.ordinal_encoder = OrdinalEncoder(
             verbose=self.verbose, cols=self.cols, handle_unknown='value', handle_missing='value'
         )
@@ -159,8 +179,13 @@ class MEstimateEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         X = self.ordinal_encoder.transform(X)
 
         if self.handle_unknown == 'error':
-            if X[self.cols].isin([util.UNKNOWN_SENTINEL]).any().any():
-                raise ValueError('Unexpected categories found in dataframe')
+            util.raise_if_unknown_categories(
+                X,
+                self.cols,
+                known_categories={
+                    m['col']: m['mapping'].to_numpy() for m in self.ordinal_encoder.mapping
+                },
+            )
 
         # Loop over the columns and replace the nominal values with the numbers
         X = self._score(X, y)
@@ -177,6 +202,7 @@ class MEstimateEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         mapping = {}
 
         # Calculate global statistics
+        y = util.prepare_target_for_sum(y)
         self._sum = y.sum()
         self._count = y.count()
         prior = self._sum / self._count
@@ -186,6 +212,9 @@ class MEstimateEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
             values = switch.get('mapping')
             # Calculate sum and count of the target for each unique value in the feature col
             stats = y.groupby(X[col]).agg(['sum', 'count'])  # Count of x_{i,+} and x_i
+
+            if y.dtype == object:
+                stats['sum'] = stats['sum'].astype(float)
 
             # Calculate the m-probability estimate
             estimate = (stats['sum'] + prior * self.m) / (stats['count'] + self.m)
@@ -204,13 +233,12 @@ class MEstimateEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         return mapping
 
     def _score(self, X, y):
+        rng = check_random_state(self.random_state) if self.randomized and y is not None else None
         for col in self.cols:
             # Score the column
             X[col] = X[col].map(self.mapping[col])
 
-            # Randomization is meaningful only for training data -> we do it only if y is present
-            if self.randomized and y is not None:
-                random_state_generator = check_random_state(self.random_state)
-                X[col] = X[col] * random_state_generator.normal(1.0, self.sigma, X[col].shape[0])
+            if rng is not None:
+                X[col] = X[col] * rng.normal(1.0, self.sigma, X[col].shape[0])
 
         return X

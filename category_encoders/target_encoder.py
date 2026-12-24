@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import pairwise
 from typing import Any
 
 import numpy as np
@@ -72,6 +73,23 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         where [colA, colB, ...] are given columns in cols list.
         1:N and 1:M define the hierarchy for each column where 1 is the highest hierarchy
         (top of the tree).  A single column or multiple can be used, as relevant.
+
+    min_group_size: int or float, optional
+        minimum group size needed for a category to be encoded as its own
+        group; smaller categories are lumped into a single "leftovers" group
+        before fitting. An int is an absolute group size, a float is a
+        fraction of the number of rows. Default None, which disables lumping.
+    min_group_name: str, optional
+        name of the leftovers group created by `min_group_size`. Default
+        None, in which case the names of the lumped categories are joined
+        alphabetically with a `_` delimiter. The generated name is suffixed
+        with `#` as needed to keep it distinct from retained categories. An
+        explicit name that matches a retained category raises `ValueError`.
+    combine_min_nan_groups: bool or 'force', optional
+        whether the missing-values group is folded into the leftovers group
+        created by `min_group_size`. True folds it in when it is itself below
+        the threshold (the default), 'force' always folds it in, and False
+        never does. 'force' requires `handle_missing` != 'return_nan'.
 
     Examples
     --------
@@ -200,6 +218,8 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         return min_tuple_size == max_tuple_size, min_tuple_size
 
     def _fit(self, X: util.X_type, y: util.y_type, **kwargs) -> None:
+        util.validate_numeric_param(self.smoothing, 'smoothing', exclusive_minimum=True)
+        util.validate_numeric_param(self.min_samples_leaf, 'min_samples_leaf')
         inverted_hierarchy, self.hierarchy_depth = self._generate_inverted_hierarchy()
         if isinstance(inverted_hierarchy, dict):
             X_hier = pd.DataFrame()
@@ -210,7 +230,7 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
                         for i in range(self.hierarchy_depth[switch])
                     ]
                     df = pd.DataFrame(
-                        X[str(switch)].map(inverted_hierarchy[str(switch)]).tolist(),
+                        X[switch].map(inverted_hierarchy[switch]).tolist(),
                         index=X.index,
                         columns=colnames,
                     )
@@ -265,22 +285,27 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
                 if (isinstance(self.hierarchy, dict) and col in self.hierarchy) or (
                     isinstance(self.hierarchy, pd.DataFrame)
                 ):
-                    for i in range(self.hierarchy_depth[col]):
-                        col_hier = 'HIER_' + str(col) + '_' + str(i + 1)
-                        col_hier_m1 = (
-                            col
-                            if i == self.hierarchy_depth[col] - 1
-                            else 'HIER_' + str(col) + '_' + str(i + 2)
+                    # Compare partitions, not ordinal labels: ordered categoricals can
+                    # number the same groups differently. Skip aliases before mapping
+                    # priors so each parent is keyed by its next informative child.
+                    leaf_codes, _ = pd.factorize(X[col])
+                    levels = []
+                    for i in range(1, self.hierarchy_depth[col] + 1):
+                        level = f'HIER_{col}_{i}'
+                        codes, groups = pd.factorize(X[level])
+                        if len(groups) > 1 and not np.array_equal(codes, leaf_codes):
+                            levels.append(level)
+
+                    for col_hier, child in pairwise([*levels, col]):
+                        stats_hier = y.groupby(X[col_hier]).agg(['count', 'mean'])
+                        smoove_hier = self._weighting(stats_hier['count'])
+                        scalar_hier = (
+                            scalar * (1 - smoove_hier) + stats_hier['mean'] * smoove_hier
                         )
-                        if not X[col].equals(X[col_hier]) and len(X[col_hier].unique()) > 1:
-                            stats_hier = y.groupby(X[col_hier]).agg(['count', 'mean'])
-                            smoove_hier = self._weighting(stats_hier['count'])
-                            scalar_hier = (
-                                scalar * (1 - smoove_hier) + stats_hier['mean'] * smoove_hier
-                            )
-                            scalar_hier_long = X[[col_hier_m1, col_hier]].drop_duplicates()
-                            scalar_hier_long.index = np.arange(1, scalar_hier_long.shape[0] + 1)
-                            scalar = scalar_hier_long[col_hier].map(scalar_hier.to_dict())
+                        # key the parent prior by child ordinal code (codes need not follow
+                        # row order); a child seen under several parents in a columnwise
+                        # hierarchy gets the mean prior over its rows
+                        scalar = X[col_hier].map(scalar_hier).groupby(X[child]).mean()
 
                 stats = y.groupby(X[col]).agg(['count', 'mean'])
                 smoove = self._weighting(stats['count'])
@@ -300,8 +325,13 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         X = self.ordinal_encoder.transform(X)
 
         if self.handle_unknown == 'error':
-            if X[self.cols].isin([util.UNKNOWN_SENTINEL]).any().any():
-                raise ValueError('Unexpected categories found in dataframe')
+            util.raise_if_unknown_categories(
+                X,
+                self.cols,
+                known_categories={
+                    m['col']: m['mapping'].to_numpy() for m in self.ordinal_encoder.mapping
+                },
+            )
 
         X = self.target_encode(X)
         return X
@@ -333,7 +363,7 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
                 hierarchy_depth[switch] = hierarchy_check[1]
                 if not hierarchy_check[0]:
                     raise ValueError(
-                        'Hierarchy mapping contains different levels for key "' + switch + '"'
+                        f'Hierarchy mapping contains different levels for key "{switch}"'
                     )
                 inverted_hierarchy[switch] = {
                     (k if isinstance(t, tuple) else t): v

@@ -46,6 +46,23 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         'ignore' will encode missing values as 0 in every rank column,
         NOT adding an additional category.
 
+    min_group_size: int or float, optional
+        minimum group size needed for a category to be encoded as its own
+        group; smaller categories are lumped into a single "leftovers" group
+        before fitting. An int is an absolute group size, a float is a
+        fraction of the number of rows. Default None, which disables lumping.
+    min_group_name: str, optional
+        name of the leftovers group created by `min_group_size`. Default
+        None, in which case the names of the lumped categories are joined
+        alphabetically with a `_` delimiter. The generated name is suffixed
+        with `#` as needed to keep it distinct from retained categories. An
+        explicit name that matches a retained category raises `ValueError`.
+    combine_min_nan_groups: bool or 'force', optional
+        whether the missing-values group is folded into the leftovers group
+        created by `min_group_size`. True folds it in when it is itself below
+        the threshold (the default), 'force' always folds it in, and False
+        never does. 'force' requires `handle_missing` != 'return_nan'.
+
     Example
     -------
      >>> from category_encoders import *
@@ -160,8 +177,13 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         input_cols = X.columns.tolist()
 
         if self.handle_unknown == 'error':
-            if X[self.cols].isin([util.UNKNOWN_SENTINEL]).any().any():
-                raise ValueError('Columns to be encoded cannot contain new values')
+            util.raise_if_unknown_categories(
+                X,
+                self.cols,
+                known_categories={
+                    m['col']: m['mapping'].to_numpy() for m in self.ordinal_encoder.mapping
+                },
+            )
 
         for switch, _ordinal_switch in zip(
             self.mapping, self.ordinal_encoder.category_mapping, strict=False
@@ -175,8 +197,9 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             encoding_dict = {
                 i: list(row.values()) for i, row in mod.to_dict(orient='index').items()
             }
+            zero_value = [0] * len(encoding_dict)
             if self.handle_unknown == 'value':
-                default_value = [0] * len(encoding_dict)
+                default_value = zero_value
             elif self.handle_unknown == 'return_nan':
                 default_value = [np.nan] * len(encoding_dict)
             elif self.handle_unknown == 'error':
@@ -184,7 +207,7 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                     unknowns_str = ', '.join([str(x) for x in unknow_elements.unique()])
                     msg = f'Unseen values {unknowns_str} during transform in column {col}.'
                     raise ValueError(msg)
-                default_value = [0] * len(encoding_dict)
+                default_value = zero_value
             else:
                 raise ValueError(
                     f"invalid option for 'handle_unknown' parameter: {self.handle_unknown}"
@@ -192,19 +215,26 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
 
             def apply_coding(row: pd.Series):
                 val = row.iloc[0]
-                if pd.isna(val):
+                if pd.isna(val) or val == util.MISSING_SENTINEL:
                     if self.handle_missing in ('value', 'ignore'):
-                        return default_value
+                        return zero_value
                     elif self.handle_missing == 'return_nan':
-                        return [np.nan] * len(default_value)
+                        return [np.nan] * len(zero_value)
                     else:
                         raise ValueError('Unhandled nan')
-                return encoding_dict.get(row.iloc[0], default_value)
+                return encoding_dict.get(val, default_value)
 
-            encoded = encode_feature_series.to_frame().apply(
-                apply_coding, axis=1, result_type='expand'
-            )
-            encoded.columns = mod.columns
+            if encode_feature_series.empty:
+                # DataFrame.apply cannot infer the output columns without any rows
+                encoded = pd.DataFrame(
+                    {c: pd.Series(dtype=int) for c in mod.columns},
+                    index=encode_feature_series.index,
+                )
+            else:
+                encoded = encode_feature_series.to_frame().apply(
+                    apply_coding, axis=1, result_type='expand'
+                )
+                encoded.columns = mod.columns
 
             X = pd.concat([encoded, X], axis=1)
 
@@ -223,24 +253,22 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         X_ = pd.concat([encoded, X], axis=1)
         return X_
 
-    def inverse_transform(self, X_in: pd.DataFrame) -> pd.DataFrame:
+    def inverse_transform(self, X_in: util.X_type) -> pd.DataFrame | np.ndarray:
         """Inverse transformation.
 
         This takes encoded data and gives back non-encoded data.
 
         Parameters
         ----------
-        X_in: data frame with rank-hot-encoded data.
+        X_in: array-like with rank-hot-encoded data. Arraylike input without column names
+            takes the fitted output names, so the result of ``return_df=False`` can be used.
 
         Returns
         -------
-        non-encoded data as a data frame.
+        non-encoded data as a data frame, or an array when ``return_df=False``.
 
         """
-        X = X_in.copy(deep=True)
-        cols = X.columns.tolist()
-        if self._dim is None:
-            raise ValueError('Must train encoder before it can be used to inverse_transform data')
+        X, cols = self._inverse_transform_prologue(X_in)
 
         for switch, ordinal_mapping in zip(
             self.mapping, self.ordinal_encoder.category_mapping, strict=False
@@ -255,7 +283,9 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             reencode = arrs.sum(axis=1).rename(col)
 
             orig_dtype = ordinal_mapping.get('data_type')
-            reencode2 = reencode.replace(0, np.nan).replace(inv_map).astype(orig_dtype)
+            reencode2 = util.restore_decoded_dtype(
+                reencode.replace(0, np.nan).replace(inv_map), orig_dtype
+            )
 
             X = self._create_dataframe(X, reencode2, col)
 
@@ -263,11 +293,12 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             last_index = cols.index(cats.columns[-1]) + 1
 
             del cols[first_inex:last_index]
-            cols.insert(self.ordinal_encoder.feature_names_out_.tolist().index(col), col)
+            # the encoded block replaced the original column in place, so restore it there
+            cols.insert(first_inex, col)
 
         X = X.reindex(columns=cols)
 
-        return X
+        return self._inverse_transform_output(X)
 
     def generate_mapping(self) -> list[dict[str, str | pd.DataFrame]]:
         """Generate the mapping for rankhot encoding.
@@ -278,14 +309,13 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
 
         """
         mapping = []
-        found_column_counts = {}
+        found_column_names: set[str] = set()
 
         for switch in self.ordinal_encoder.mapping:
             col: str = switch.get('col')
             values: pd.Series = switch.get('mapping').copy(deep=True)
 
-            if self.handle_missing in ('value', 'ignore'):
-                values = values[values > 0]
+            values = values[values > 0]
 
             if len(values) == 0:
                 continue
@@ -295,10 +325,9 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
 
             for cat_name, class_ in values.items():
                 if self.use_cat_names:
-                    n_col_name = f'{col}_{cat_name}'
-                    found_count = found_column_counts.get(n_col_name, 0)
-                    found_column_counts[n_col_name] = found_count + 1
-                    n_col_name += '#' * found_count
+                    n_col_name = util.get_unique_column_name(
+                        f'{col}_{cat_name}', found_column_names
+                    )
                 else:
                     n_col_name = f'{col}_{class_}'
 

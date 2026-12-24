@@ -118,6 +118,21 @@ class TestCompositeCols(TestCase):
 
         np.testing.assert_allclose(result['product|color'].to_numpy(), composite._mean, rtol=1e-12)
 
+    def test_integer_member_matches_after_float_upcast(self):
+        """An integer member read back as float (e.g. after a NaN) keeps its combinations."""
+        X = pd.DataFrame({'store': [1, 1, 2, 2, 1, 2, 1, 2], 'color': list('rbrbrbrb')})
+        y = pd.Series([1, 0, 1, 1, 0, 0, 1, 1])
+        composite = encoders.TargetEncoder(
+            cols=[], composite_cols=[('store', 'color')], min_samples_leaf=1, smoothing=1
+        )
+        fitted = composite.fit(X, y).transform(X)['store|color']
+
+        # a missing store in one row turns the whole column into float64
+        X_new = pd.DataFrame({'store': [1.0, 2.0, np.nan], 'color': ['b', 'r', 'r']})
+        result = composite.transform(X_new)['store|color']
+
+        np.testing.assert_allclose(result.to_numpy(), [fitted[1], fitted[2], composite._mean])
+
     def test_separator_collision_raises(self):
         """A '|' in the data that collapses two combinations must be rejected."""
         X, y = make_dataset()
@@ -145,6 +160,29 @@ class TestCompositeCols(TestCase):
         composite = encoders.TargetEncoder(cols=['region'], composite_cols=[('product', 'color')])
         result = composite.fit(X, y).transform(X, y)
         self.assertEqual(list(result.columns), ['region', 'product|color'])
+
+    def test_fit_leaves_the_callers_cols_list_alone(self):
+        """The composite and kept member names must not leak into the list passed as cols."""
+        X, y = make_dataset()
+        cols = ['region']
+        encoders.TargetEncoder(
+            cols=cols, composite_cols=[('product', 'color')], keep_components=True
+        ).fit(X, y)
+        self.assertEqual(cols, ['region'])
+        # the same list can still be handed to another encoder
+        encoders.OneHotEncoder(cols=cols).fit(X)
+
+    def test_refit_without_composites_drops_composite_cols(self):
+        """Columns appended for composite_cols do not survive into a refit without them."""
+        X, y = make_dataset()
+        composite = encoders.TargetEncoder(
+            cols=['region'], composite_cols=[('product', 'color')], keep_components=True
+        )
+        composite.fit(X, y)
+        composite.set_params(composite_cols=None, keep_components=False)
+        result = composite.fit(X, y).transform(X)
+        self.assertEqual(composite.cols, ['region'])
+        self.assertEqual(list(result.columns), ['product', 'color', 'region'])
 
     def test_default_composite_cols_is_parity(self):
         """Without composites the encoder behaves exactly as before."""

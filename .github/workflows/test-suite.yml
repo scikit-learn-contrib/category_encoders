@@ -7,7 +7,7 @@ on:
   push:
     branches: [ master ]
   pull_request:
-    branches: [ master ]
+    branches: [ master, feature/od3-shared-architecture, feature/od4-hardening ]
 
 jobs:
   build:
@@ -18,7 +18,7 @@ jobs:
         python-version: ['3.11', '3.12', '3.13']
 
     steps:
-    - uses: actions/checkout@v2
+    - uses: actions/checkout@v4
     - name: Set up Python ${{ matrix.python-version }}
       uses: actions/setup-python@v2
       with:
@@ -46,3 +46,71 @@ jobs:
         else:
           raise AssertionError('GLMMEncoder should fail without statsmodels')
         "
+
+  latest-dependencies:
+    # The build job installs from poetry.lock, so it never sees the newest releases
+    # of pandas, scikit-learn or statsmodels that `pip install category_encoders`
+    # resolves to. This job installs without the lock file to catch those breakages
+    # early (e.g. #566, the pandas 3 / statsmodels 0.15 failures).
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ['3.13']
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Set up Python ${{ matrix.python-version }}
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ matrix.python-version }}
+    - name: Install latest released dependencies
+      run: |
+        python -m pip install --upgrade pip wheel
+        python -m pip install --upgrade ".[glmm]" pytest
+        python -m pip list | grep -iE "^(pandas|numpy|scikit-learn|scipy|statsmodels) "
+    - name: Test with pytest
+      run: |
+        python -m pytest tests
+
+  lint:
+    # Canonical lint gate from CONTRIBUTING.md: ruff over the library package.
+    # (ruff check tests is advisory only and not gated here.)
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        # Full history so the changelog check can diff against the PR merge-base.
+        fetch-depth: 0
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.13'
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        python -m pip install poetry
+        poetry install --extras glmm
+    - name: Ruff
+      run: |
+        poetry run ruff check category_encoders
+    - name: Changelog check
+      env:
+        GH_TOKEN: ${{ github.token }}
+        NUMBER: ${{ github.event.number }}
+      run: |
+        # Require a CHANGELOG.md entry (presence, not issue refs) whenever a PR
+        # changes library or test code. Escape hatch: the 'no-changelog' label.
+        # On push events there is no PR number, so the label check is skipped.
+        BASE="origin/${{ github.base_ref }}"
+        CHANGED=$(git diff --name-only "$(git merge-base "$BASE" HEAD)")
+        if echo "$CHANGED" | grep -qE '^(category_encoders/|tests/)'; then
+          if ! echo "$CHANGED" | grep -qx 'CHANGELOG.md'; then
+            if [ -z "$NUMBER" ] || ! gh pr view "$NUMBER" --json labels -q '.labels[].name' | grep -qx 'no-changelog'; then
+              echo "Library or test files changed without a CHANGELOG.md entry."
+              echo "Add an entry under Unreleased, or apply the 'no-changelog' label for test-only PRs."
+              exit 1
+            fi
+          fi
+        fi
+

@@ -1,5 +1,6 @@
 """Generalized linear mixed model."""
 
+import inspect
 import re
 import warnings
 
@@ -13,6 +14,17 @@ import category_encoders.utils as util
 from category_encoders.ordinal import OrdinalEncoder
 
 __author__ = 'Jan Motl'
+
+_FIT_SEED = 2001
+
+# statsmodels >= 0.15 draws the variational-Bayes starting values from its own
+# ``rng`` argument (fresh OS entropy by default) instead of the global numpy RNG, so
+# seeding ``np.random`` alone no longer makes ``fit_vb`` deterministic.
+_FIT_VB_KWARGS = (
+    {'rng': _FIT_SEED}
+    if 'rng' in inspect.signature(BinomialBayesMixedGLM.fit_vb).parameters
+    else {}
+)
 
 
 class GLMMEncoder( util.SupervisedTransformerMixin ,util.BaseEncoder):
@@ -66,12 +78,37 @@ class GLMMEncoder( util.SupervisedTransformerMixin ,util.BaseEncoder):
         to decrease overfitting. The noise is multiplicative — encoded values
         are scaled by ``N(1, sigma)`` — so it is centered on 1, not 0
         (testing data are untouched).
+    random_state: int, RandomState instance or None
+        seed controlling the Gaussian noise drawn when ``randomized=True``.
+        Pass an int for reproducible encoding. Note on determinism: with
+        ``randomized=False`` (the default), encodings are deterministic only
+        with ``statsmodels >= 0.15``, which seeds the variational fit
+        internally; older statsmodels draw the variational-Bayes starting
+        values from the global NumPy RNG, so fits are reproducible only right
+        after ``numpy.random.seed``.
     sigma: float
         standard deviation (spread or "width") of the normal distribution.
     binomial_target: bool
         if True, the target must be binomial with values {0, 1} and Binomial mixed model is used.
         If False, the target must be continuous and Linear mixed model is used.
         If None (the default), a heuristic is applied to estimate the target type.
+
+    min_group_size: int or float, optional
+        minimum group size needed for a category to be encoded as its own
+        group; smaller categories are lumped into a single "leftovers" group
+        before fitting. An int is an absolute group size, a float is a
+        fraction of the number of rows. Default None, which disables lumping.
+    min_group_name: str, optional
+        name of the leftovers group created by `min_group_size`. Default
+        None, in which case the names of the lumped categories are joined
+        alphabetically with a `_` delimiter. The generated name is suffixed
+        with `#` as needed to keep it distinct from retained categories. An
+        explicit name that matches a retained category raises `ValueError`.
+    combine_min_nan_groups: bool or 'force', optional
+        whether the missing-values group is folded into the leftovers group
+        created by `min_group_size`. True folds it in when it is itself below
+        the threshold (the default), 'force' always folds it in, and False
+        never does. 'force' requires `handle_missing` != 'return_nan'.
 
     Example
     -------
@@ -159,6 +196,7 @@ class GLMMEncoder( util.SupervisedTransformerMixin ,util.BaseEncoder):
         self.binomial_target = binomial_target
 
     def _fit(self, X, y, **kwargs):
+        util.validate_numeric_param(self.sigma, 'sigma')
         y = y.astype(float)
 
         self.ordinal_encoder = OrdinalEncoder(
@@ -174,8 +212,13 @@ class GLMMEncoder( util.SupervisedTransformerMixin ,util.BaseEncoder):
         X = self.ordinal_encoder.transform(X)
 
         if self.handle_unknown == 'error':
-            if X[self.cols].isin([util.UNKNOWN_SENTINEL]).any().any():
-                raise ValueError('Unexpected categories found in dataframe')
+            util.raise_if_unknown_categories(
+                X,
+                self.cols,
+                known_categories={
+                    m['col']: m['mapping'].to_numpy() for m in self.ordinal_encoder.mapping
+                },
+            )
 
         # Loop over the columns and replace the nominal values with the numbers
         X = self._score(X, y)
@@ -195,6 +238,9 @@ class GLMMEncoder( util.SupervisedTransformerMixin ,util.BaseEncoder):
         if self.binomial_target is None:
             if len(y.unique()) <= 2:
                 binomial_target = True
+                # The binomial model needs {0, 1}: code the larger label as 1, like the
+                # label encoding of a non-numeric target, so that e.g. {1, 2} also works.
+                y = (y == y.max()).astype(float)
             else:
                 binomial_target = False
         else:
@@ -202,7 +248,7 @@ class GLMMEncoder( util.SupervisedTransformerMixin ,util.BaseEncoder):
 
         # The estimation does not have to converge -> at least converge to the same value.
         original_state = np.random.get_state()
-        np.random.seed(2001)
+        np.random.seed(_FIT_SEED)  # statsmodels < 0.15 uses the global RNG
 
         # Reset random state on completion
         try:
@@ -212,6 +258,10 @@ class GLMMEncoder( util.SupervisedTransformerMixin ,util.BaseEncoder):
                 data = self._rename_and_merge(X, y, col)
 
                 try:
+                    if y.nunique() < 2:
+                        # A constant target has no between-category signal and neither
+                        # statsmodels model can be fitted to it.
+                        raise np.linalg.LinAlgError('constant target')
                     with warnings.catch_warnings():
                         warnings.filterwarnings('ignore')
                         if binomial_target:
@@ -221,7 +271,7 @@ class GLMMEncoder( util.SupervisedTransformerMixin ,util.BaseEncoder):
                             # output = fe_mean + vcp_mean + vc_mean[category]
                             md = BinomialBayesMixedGLM.from_formula(
                                 'target ~ 1', {'a': '0 + C(feature)'}, data
-                            ).fit_vb()
+                            ).fit_vb(**_FIT_VB_KWARGS)
                             index_names = [
                                 int(float(re.sub(r'C\(feature\)\[(\S+)\]', r'\1', index_name)))
                                 for index_name in md.model.vc_names
@@ -236,7 +286,7 @@ class GLMMEncoder( util.SupervisedTransformerMixin ,util.BaseEncoder):
                                 tmp[key] = value.iloc[0]
                             estimate = pd.Series(tmp)
                 except np.linalg.LinAlgError:
-                    # Singular matrix -> just return all zeros
+                    # Singular matrix or constant target -> just return all zeros
                     estimate = pd.Series(np.zeros(len(values)), index=values)
 
                 # Ignore unique columns. This helps to prevent overfitting on id-like columns
@@ -254,14 +304,13 @@ class GLMMEncoder( util.SupervisedTransformerMixin ,util.BaseEncoder):
         return mapping
 
     def _score(self, X, y):
+        rng = check_random_state(self.random_state) if self.randomized and y is not None else None
         for col in self.cols:
             # Score the column
             X[col] = X[col].map(self.mapping[col])
 
-            # Randomization is meaningful only for training data -> we do it only if y is present
-            if self.randomized and y is not None:
-                random_state_generator = check_random_state(self.random_state)
-                X[col] = X[col] * random_state_generator.normal(1.0, self.sigma, X[col].shape[0])
+            if rng is not None:
+                X[col] = X[col] * rng.normal(1.0, self.sigma, X[col].shape[0])
 
         return X
 

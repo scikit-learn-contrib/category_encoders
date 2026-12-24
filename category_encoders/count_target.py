@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from scipy.special import expit
 
 import category_encoders.utils as util
 from category_encoders.ordinal import OrdinalEncoder
@@ -26,7 +25,7 @@ class CountTargetEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
     - binary target: a single output column per encoded feature, matching the
       WOEEncoder column convention
     - multiclass target: one output column per class per encoded feature,
-      named ``<column>_<class>``
+      named ``<column>_<class>`` with ``#`` appended as needed to avoid collisions
 
     For a category c and class k let n_k(c) be the number of training rows in
     category c with class k, n(c) their sum, and prior_k the global class
@@ -148,8 +147,8 @@ class CountTargetEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
         # complex) is a continuous target and out of scope for v1.
         if not (pd.api.types.is_bool_dtype(y) or pd.api.types.is_integer_dtype(y)):
             raise NotImplementedError(self._CONTINUOUS_TARGET_MSG)
-        if self.smoothing <= 0:
-            raise ValueError('smoothing must be strictly bigger than 0.')
+        util.validate_numeric_param(self.smoothing, 'smoothing', exclusive_minimum=True)
+        util.validate_numeric_param(self.min_samples_leaf, 'min_samples_leaf')
 
         self.ordinal_encoder = OrdinalEncoder(
             verbose=self.verbose, cols=self.cols, handle_unknown='value', handle_missing='value'
@@ -180,6 +179,8 @@ class CountTargetEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
         is_binary = len(self._classes) == 2
         prior = self._prior.to_numpy(dtype=float)
 
+        used_names = set(X_ordinal.columns)
+
         for switch in self.ordinal_encoder.category_mapping:
             col = switch.get('col')
             values = switch.get('mapping')
@@ -192,20 +193,33 @@ class CountTargetEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
             )
             counts_np = counts.to_numpy(dtype=float)
             n = counts_np.sum(axis=1)
-            weight = expit((n - self.min_samples_leaf) / self.smoothing)
+            z = (n - self.min_samples_leaf) / self.smoothing
             shares = counts_np / n[:, None]
-            smoothed = prior[None, :] * (1 - weight)[:, None] + shares * weight[:, None]
+            # Keep the prior contribution when the sigmoid rounds to one or
+            # its complementary probability is too small to represent.
+            log_prior = np.log(prior)
+            with np.errstate(divide='ignore', under='ignore'):
+                log_smoothed = np.logaddexp(
+                    log_prior[None, :] - np.logaddexp(0, z)[:, None],
+                    np.log(shares) - np.logaddexp(0, -z)[:, None],
+                )
 
             if is_binary:
                 table = pd.Series(
-                    np.log(smoothed[:, 1] / smoothed[:, 0]) - np.log(prior[1] / prior[0]),
+                    log_smoothed[:, 1] - log_smoothed[:, 0] - (log_prior[1] - log_prior[0]),
                     index=counts.index,
                     dtype=float,
                 )
             else:
-                class_cols = [f'{col}_{label}' for label in self._class_labels]
+                # Transform replaces one source at a time. Reserve both the remaining
+                # inputs and the class columns inserted in earlier steps.
+                used_names.discard(col)
+                class_cols = [
+                    util.get_unique_column_name(f'{col}_{label}', used_names)
+                    for label in self._class_labels
+                ]
                 table = pd.DataFrame(
-                    np.log(smoothed / prior[None, :]), index=counts.index, columns=class_cols
+                    log_smoothed - log_prior[None, :], index=counts.index, columns=class_cols
                 )
 
             self._add_sentinel_fills(table, values)
@@ -240,8 +254,13 @@ class CountTargetEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
         X = self.ordinal_encoder.transform(X)
 
         if self.handle_unknown == 'error':
-            if X[self.cols].isin([-1]).any().any():
-                raise ValueError('Unexpected categories found in dataframe')
+            util.raise_if_unknown_categories(
+                X,
+                self.cols,
+                known_categories={
+                    m['col']: m['mapping'].to_numpy() for m in self.ordinal_encoder.mapping
+                },
+            )
 
         for col in self.cols:
             table = self.mapping[col]

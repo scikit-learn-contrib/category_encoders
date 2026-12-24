@@ -1,6 +1,5 @@
 """Gray encoding."""
 
-import re
 from functools import partialmethod
 from typing import List
 
@@ -18,6 +17,8 @@ class GrayEncoder(BaseNEncoder):
 
     Gray encoding is a form of binary encoding where consecutive values only differ by a single bit.
     Hence, gray encoding only makes sense for ordinal features.
+    Levels are coded in sorted label order, or in the declared category order
+    for an ordered pandas Categorical.
     This has benefits in privacy preserving data publishing.
 
     Parameters
@@ -39,6 +40,23 @@ class GrayEncoder(BaseNEncoder):
         options are 'error', 'return_nan', 'value', and 'indicator'. The default is 'value'.
         Warning: if indicator is used, an extra column will be added in if the transform matrix
         has nan values. This can cause unexpected changes in dimension in some cases.
+
+    min_group_size: int or float, optional
+        minimum group size needed for a category to be encoded as its own
+        group; smaller categories are lumped into a single "leftovers" group
+        before fitting. An int is an absolute group size, a float is a
+        fraction of the number of rows. Default None, which disables lumping.
+    min_group_name: str, optional
+        name of the leftovers group created by `min_group_size`. Default
+        None, in which case the names of the lumped categories are joined
+        alphabetically with a `_` delimiter. The generated name is suffixed
+        with `#` as needed to keep it distinct from retained categories. An
+        explicit name that matches a retained category raises `ValueError`.
+    combine_min_nan_groups: bool or 'force', optional
+        whether the missing-values group is folded into the leftovers group
+        created by `min_group_size`. True folds it in when it is itself below
+        the threshold (the default), 'force' always folds it in, and False
+        never does. 'force' requires `handle_missing` != 'return_nan'.
 
     Example
     -------
@@ -119,70 +137,69 @@ class GrayEncoder(BaseNEncoder):
             col = col_to_encode['col']
             bin_mapping = col_to_encode['mapping']
             n_cols_out = bin_mapping.shape[1]
-            null_cond = (bin_mapping.index < 0) | (bin_mapping.isna().all(1))
-            map_null = bin_mapping[null_cond]
+            null_cond = (bin_mapping.index < 0) | (bin_mapping.isna().all(axis=1))
+            map_null = bin_mapping[null_cond].copy()
             map_non_null = bin_mapping[~null_cond].copy()
             ordinal_mapping = [m for m in self.ordinal_encoder.mapping if m.get('col') == col]
             if len(ordinal_mapping) != 1:
                 raise ValueError('Cannot find ordinal encoder mapping of Gray encoder')
+            data_type = ordinal_mapping[0].get('data_type')
             ordinal_mapping = ordinal_mapping[0]['mapping']
             reverse_ordinal_mapping = {v: k for k, v in ordinal_mapping.to_dict().items()}
             map_non_null['orig_value'] = map_non_null.index.to_series().map(reverse_ordinal_mapping)
-            map_non_null = map_non_null.sort_values(by='orig_value')
+            if utils.is_category(data_type) and data_type.ordered:
+                # an ordered Categorical declares the level order, and the ordinal
+                # codes already follow it; sorting by label would discard that order
+                map_non_null = map_non_null.sort_index()
+            else:
+                map_non_null = map_non_null.sort_values(by='orig_value')
             gray_encoding = [
                 self.gray_code(i + 1, n_cols_out) for i in range(map_non_null.shape[0])
             ]
             gray_encoding = pd.DataFrame(
                 data=gray_encoding, index=map_non_null.index, columns=bin_mapping.columns
             )
+            for sentinel, strategy in (
+                (utils.UNKNOWN_SENTINEL, self.handle_unknown),
+                (utils.MISSING_SENTINEL, self.handle_missing),
+            ):
+                if strategy == 'indicator' and sentinel in map_null.index:
+                    # BaseN assigns one-based codes in mapping row order.
+                    code = bin_mapping.index.get_loc(sentinel) + 1
+                    map_null.loc[sentinel] = self.gray_code(code, n_cols_out)
             gray_encoding = pd.concat([gray_encoding, map_null])
             gray_mapping.append({'col': col, 'mapping': gray_encoding})
         self.mapping = gray_mapping
 
-    def basen_to_integer(self, X, cols, base):
+    def _decode_digits(self, X_digits: pd.DataFrame, col_mapping: pd.DataFrame, base: int):
         """Convert Gray-encoded columns back to their ordinal integers.
 
         The positional base-N decoding used by :class:`BaseNEncoder` cannot invert
         a Gray code: consecutive code words differ only by a single bit and do not
-        represent a positional value, so the inherited decoder recovers the wrong
+        represent a positional value, so the positional decoder recovers the wrong
         category. Instead, every Gray code word is looked up in the fitted mapping
         to recover the original ordinal value, mirroring the table lookup used in
-        the forward transform.
+        the forward transform. ``base`` is unused for Gray.
 
         Parameters
         ----------
-        X : DataFrame
-            encoded data
-        cols : list-like
-            Column names in the DataFrame that were encoded
+        X_digits : DataFrame
+            The digit columns of one encoded column, in order.
+        col_mapping : DataFrame
+            The fitted Gray mapping for the column, indexed by ordinal value.
         base : int
             The base of the transform. Unused, kept for signature compatibility
-            with :meth:`BaseNEncoder.basen_to_integer`.
+            with :meth:`BaseNEncoder._decode_digits`.
 
         Returns
         -------
-        numerical: DataFrame
+        numerical: array-like of ordinal values, one per row of ``X_digits``
         """
-        out_cols = X.columns.tolist()
-
-        for col in cols:
-            col_list = [
-                col0 for col0 in out_cols if re.match(re.escape(str(col)) + '_\\d+', str(col0))
-            ]
-            insert_at = out_cols.index(col_list[0])
-
-            col_mapping = next(m['mapping'] for m in self.mapping if m['col'] == col)
-            # forward encoding is a table lookup, so invert it the same way:
-            # map each Gray code word back to its ordinal value.
-            code_word_to_value = {}
-            for ordinal_value, code_word in zip(
-                col_mapping.index, col_mapping.to_numpy(), strict=False
-            ):
-                code_word_to_value.setdefault(tuple(code_word), ordinal_value)
-            decoded = [code_word_to_value.get(tuple(row), np.nan) for row in X[col_list].to_numpy()]
-
-            X.insert(insert_at, col, decoded)
-            X = X.drop(col_list, axis=1)
-            out_cols = X.columns.tolist()
-
-        return X
+        # forward encoding is a table lookup, so invert it the same way:
+        # map each Gray code word back to its ordinal value.
+        code_word_to_value = {}
+        for ordinal_value, code_word in zip(
+            col_mapping.index, col_mapping.to_numpy(), strict=False
+        ):
+            code_word_to_value.setdefault(tuple(code_word), ordinal_value)
+        return [code_word_to_value.get(tuple(row), np.nan) for row in X_digits.to_numpy()]

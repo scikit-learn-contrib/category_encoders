@@ -25,6 +25,31 @@ class TestMultiHotEncoder(TestCase):
         pd.testing.assert_frame_equal(out, expected, check_dtype=False)
         self.assertEqual(len(enc.get_feature_names_out()), 3)
 
+    def test_generated_names_do_not_replace_passthrough_columns(self):
+        """Reserve original column names in both naming modes."""
+        for use_cat_names, first, second in (
+            (False, 'tags_1', 'tags_2'),
+            (True, 'tags_a', 'tags_b'),
+        ):
+            with self.subTest(use_cat_names=use_cat_names):
+                X = pd.DataFrame(
+                    {'tags': ['a|b', 'b', 'a'], first: [10, 20, 30], f'{first}#': [2, 4, 6]}
+                )
+                encoder = encoders.MultiHotEncoder(
+                    cols=['tags'], drop_invariant=True, use_cat_names=use_cat_names
+                )
+                out = encoder.fit_transform(X)
+                expected = pd.DataFrame(
+                    {
+                        f'{first}##': [1, 0, 1],
+                        second: [1, 1, 0],
+                        first: [10, 20, 30],
+                        f'{first}#': [2, 4, 6],
+                    }
+                )
+                pd.testing.assert_frame_equal(out, expected, check_dtype=False)
+                self.assertEqual(list(encoder.get_feature_names_out()), list(expected.columns))
+
     def test_delimiter_parameter(self):
         """The delimiter is configurable and may span several characters."""
         X = pd.DataFrame({'c': ['a;b', 'b', 'a']})
@@ -243,3 +268,16 @@ class TestMultiHotEncoder(TestCase):
         out = enc.fit(arr).transform(arr)
         self.assertEqual(out.shape, (3, 3))
         self.assertEqual(out.iloc[0].tolist(), [1, 1, 0])
+
+    def test_integer_items_read_as_float(self):
+        """An integer column upcast to float by a missing value keeps its items."""
+        train = pd.DataFrame({'code': [1, 2, 3, 1]})
+        test = pd.DataFrame({'code': [1, 2, np.nan]})
+        enc = encoders.MultiHotEncoder(cols=['code'], handle_missing='ignore').fit(train)
+        out = enc.transform(test)
+        self.assertEqual(out.to_numpy().tolist(), [[1, 0, 0], [0, 1, 0], [0, 0, 0]])
+
+        # and the other way round: fitted on the float column, applied to ints
+        enc = encoders.MultiHotEncoder(cols=['code'], handle_unknown='error').fit(test)
+        out = enc.transform(train.iloc[:2])
+        self.assertEqual(out.to_numpy().tolist(), [[1, 0, 0], [0, 1, 0]])

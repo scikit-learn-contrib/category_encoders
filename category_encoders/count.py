@@ -62,8 +62,8 @@ class CountEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             fit time.
         handle_unknown: str, int or dict of {column : option, ...}.
             how to handle unknown labels at transform time. Options are 'error'
-            'return_nan', 'value' and int. Defaults to None which uses nan behaviour
-            specified at fit time. Passing an int will fill with this int value.
+            'return_nan', 'value' and int. Default 'value', which fills unknown
+            labels with 0. Passing an int will fill with this int value.
         normalize: bool or dict of {column : bool, ...}.
             whether to normalize the counts to the range (0, 1). See Pandas `value_counts`
             for more details.
@@ -77,7 +77,9 @@ class CountEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         min_group_name: None, str or dict of {column : option, ...}.
             Set the name of the combined minimum groups when the defaults become
             too long. Default None. In this case the category names will be joined
-            alphabetically with a `_` delimiter.
+            alphabetically with a `_` delimiter and suffixed with `#` as needed
+            to keep the name distinct from retained categories. A supplied name
+            matching a retained category raises `ValueError`.
             Note: The default name can be long and may keep changing, for example,
             in cross-validation.
         combine_min_nan_groups: bool or dict of {column : bool, ...}.
@@ -150,6 +152,7 @@ class CountEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         self._handle_missing = {}
 
     def _fit(self, X, y=None, **kwargs):
+        self._min_group_categories = {}
         self.ordinal_encoder = OrdinalEncoder(
             verbose=self.verbose, cols=self.cols, handle_unknown='value', handle_missing='value'
         )
@@ -174,18 +177,21 @@ class CountEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                 if col in self._min_group_categories.keys():
                     X[col] = X[col].map(self._min_group_categories[col]).fillna(X[col])
 
+            # NaN produced by handle_missing='return_nan' is not an unknown label
+            missing = X[col].isna()
+            unknown = util.get_unknown_categories_mask(X[col], self.mapping[col].index)
             X[col] = X[col].astype(object).map(self.mapping[col])
+            if self._handle_missing[col] != 'return_nan':
+                # missing values are only unknown when the fitted map has no NaN key
+                unknown = unknown | (missing & X[col].isna())
+
             if isinstance(self._handle_unknown[col], (int, np.integer)):
                 X[col] = X[col].fillna(self._handle_unknown[col])
 
-            elif (
-                self._handle_unknown[col] == 'value'
-                and X[col].isna().any()
-                and self._handle_missing[col] != 'return_nan'
-            ):
-                X[col] = X[col].replace(np.nan, 0)
+            elif self._handle_unknown[col] == 'value' and unknown.any():
+                X[col] = X[col].mask(unknown, 0)
 
-            elif self._handle_unknown[col] == 'error' and X[col].isna().any():
+            elif self._handle_unknown[col] == 'error' and unknown.any():
                 raise ValueError(f'Missing data found in column {col} at transform time.')
         return X
 
@@ -204,7 +210,10 @@ class CountEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                 m['mapping'] for m in self.ordinal_encoder.mapping if m['col'] == col
             ][0]
             reversed_ordinal_enc = {v: k for k, v in ordinal_encoding.to_dict().items()}
-            mapping_values.index = mapping_values.index.map(reversed_ordinal_enc)
+            # build an object index so that int labels are not cast to float64 (lossy above 2**53)
+            mapping_values.index = pd.Index(
+                [reversed_ordinal_enc.get(k, np.nan) for k in mapping_values.index], dtype=object
+            )
             self.mapping[col] = mapping_values
 
             if self._handle_missing[col] == 'return_nan':

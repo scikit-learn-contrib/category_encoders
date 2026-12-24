@@ -5,8 +5,10 @@ import warnings
 from unittest import TestCase  # or `from unittest import ...` if on Python 3.4+
 
 import category_encoders as encoders
+import category_encoders.utils as util
 import numpy as np
 import pandas as pd
+import pytest
 
 import tests.helpers as th
 
@@ -420,6 +422,25 @@ class TestOrdinalEncoder(TestCase):
                 recovered = enc.inverse_transform(df[categoricals])
                 pd.testing.assert_frame_equal(X[categoricals], recovered)
 
+    def test_custom_mapping_missing_key_spellings(self):
+        """A missing-value key in a supplied mapping matches missing values however it is spelled.
+
+        The documented example uses ``None`` as the key. On pandas < 3 that key used to stay
+        ``None`` in an object index and never matched NaN, so missing values were treated as
+        unknown (-1) instead of getting the supplied code, unlike on pandas >= 3.
+        """
+        train = pd.DataFrame({'col1': ['a', 'b', np.nan, None, 'c']})
+        expected = [1, 2, 0, 0, -1]
+        for missing_key in [None, np.nan, pd.NA, float('nan')]:
+            for as_series in [False, True]:
+                with self.subTest(missing_key=missing_key, as_series=as_series):
+                    col_mapping = {missing_key: 0, 'a': 1, 'b': 2}
+                    if as_series:
+                        col_mapping = pd.Series(col_mapping)
+                    enc = encoders.OrdinalEncoder(mapping=[{'col': 'col1', 'mapping': col_mapping}])
+                    out = enc.fit_transform(train)
+                    self.assertListEqual(out['col1'].tolist(), expected)
+
     def test_validate_mapping(self):
         """Test that the mapping is validated correctly."""
         custom_mapping = [
@@ -505,3 +526,194 @@ class TestOrdinalMutationHardening(TestCase):
         result = encoder.transform(pd.DataFrame({'x': ['a', 'unseen']}))
         with self.assertWarns(UserWarning):
             encoder.inverse_transform(result)
+
+
+@pytest.mark.skipif(not hasattr(pd.errors, 'Pandas4Warning'), reason='pandas without Pandas4Warning')
+@pytest.mark.parametrize('encoder', [encoders.OrdinalEncoder, encoders.GrayEncoder])
+def test_no_pandas4_warnings(encoder):
+    """Fitting and transforming emits no pandas 4 deprecation warnings (issue #553)."""
+    X = pd.DataFrame({'c': ['a', 'b', 'a', None], 'd': ['x', 'x', 'y', 'z']})
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', pd.errors.Pandas4Warning)
+        encoder().fit(X).transform(X)
+
+
+def test_inverse_transform_before_fit_exact_message():
+    enc = encoders.OrdinalEncoder(cols=['c'])
+    with pytest.raises(
+        ValueError,
+        match=r'^Must train encoder before it can be used to inverse_transform data$',
+    ):
+        enc.inverse_transform(pd.DataFrame({'c': [1]}))
+
+
+def test_inverse_transform_wrong_dimension_message():
+    X = pd.DataFrame({'col1': ['a', 'b', 'c'], 'col2': ['x', 'y', 'x']})
+    enc = encoders.OrdinalEncoder(cols=['col1', 'col2']).fit(X)
+    bad = pd.DataFrame({'col1': [1], 'col2': [1], 'col3': [2]})
+    with pytest.raises(
+        ValueError,
+        match=r'^Unexpected input dimension 3, expected 2$',
+    ):
+        enc.inverse_transform(bad)
+
+
+def test_inverse_transform_wrong_dimension_with_drop_invariant_message():
+    X = pd.DataFrame({'col1': ['a', 'b', 'c'], 'col2': ['x', 'y', 'x']})
+    enc = encoders.OrdinalEncoder(cols=['col1', 'col2']).fit(X)
+    enc.drop_invariant = True
+    bad = pd.DataFrame({'col1': [1], 'col2': [1], 'col3': [2]})
+    with pytest.raises(
+        ValueError,
+        match=r'^Unexpected input dimension 3, the attribute drop_invariant should be False when transforming the data$',
+    ):
+        enc.inverse_transform(bad)
+
+
+def test_inverse_transform_roundtrip_multiple_columns():
+    X = pd.DataFrame({
+        'col1': ['a', 'b', 'c', 'a', 'b'],
+        'col2': ['x', 'y', 'x', 'y', 'x'],
+    })
+    y = pd.Series([0, 1, 1, 0, 1])
+    enc = encoders.OrdinalEncoder(cols=['col1', 'col2'])
+    out = enc.fit_transform(X, y)
+    back = enc.inverse_transform(out)
+    pd.testing.assert_frame_equal(back, X)
+
+
+def test_inverse_transform_return_ndarray():
+    X = pd.DataFrame({'col1': ['a', 'b', 'c']})
+    enc = encoders.OrdinalEncoder(cols=['col1'], return_df=False)
+    out = enc.fit_transform(X)
+    assert isinstance(out, np.ndarray)
+    back = enc.inverse_transform(out)
+    assert isinstance(back, np.ndarray)
+    np.testing.assert_array_equal(back, X.to_numpy())
+
+
+def test_inverse_transform_unknown_sentinel_warns():
+    X = pd.DataFrame({'col1': ['a', 'b', 'c']})
+    y = pd.Series([0, 1, 1])
+    enc = encoders.OrdinalEncoder(cols=['col1'], handle_unknown='value')
+    out = enc.fit_transform(X, y)
+    unseen = out.iloc[[0]].copy()
+    unseen['col1'] = util.UNKNOWN_SENTINEL
+    with pytest.warns(UserWarning) as record:
+        enc.inverse_transform(unseen)
+    messages = [str(w.message) for w in record]
+    assert messages == [
+        'inverse_transform is not supported because transform impute '
+        f'the unknown category {util.UNKNOWN_SENTINEL} when encode col1'
+    ]
+
+
+def test_inverse_transform_missing_no_warning_when_handle_missing_is_value():
+    """With only handle_unknown set to 'return_nan', a missing value round-trip
+    must not warn: the unsupported-combination warning requires BOTH settings
+    to be 'return_nan'."""
+    train = pd.DataFrame({'city': ['chicago', 'st louis', np.nan]})
+    enc = encoders.OrdinalEncoder(
+        cols=['city'], handle_unknown='return_nan', handle_missing='value'
+    )
+    result = enc.fit_transform(train)
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        back = enc.inverse_transform(result)
+    pd.testing.assert_frame_equal(back, train)
+
+
+class TestOrdinalLargeIntegerCategories(TestCase):
+    """Integer category labels beyond float64 precision keep their identity in the mapping."""
+
+    def test_distinct_large_integer_categories_receive_distinct_codes(self):
+        """Distinct labels beyond float64 precision get distinct ordinal codes."""
+        labels = [2**60 + 1, 2**60 + 2, 2**60 + 3, 2**60 + 4]
+        df = pd.DataFrame({'x': labels * 2})
+        out = encoders.OrdinalEncoder(cols=['x']).fit_transform(df)
+        self.assertEqual([1, 2, 3, 4] * 2, out['x'].tolist())
+
+    def test_large_uint64_categories_receive_distinct_codes(self):
+        """uint64 labels above the int64 range also keep distinct codes."""
+        labels = [2**63 + 1, 2**63 + 2]
+        df = pd.DataFrame({'x': pd.Series(labels, dtype='uint64')})
+        out = encoders.OrdinalEncoder(cols=['x']).fit_transform(df)
+        self.assertEqual([1, 2], out['x'].tolist())
+
+    def test_inverse_transform_recovers_exact_large_integer_labels(self):
+        """inverse_transform restores the exact original large integer labels."""
+        labels = [2**60 + 1, 2**60 + 2, 2**60 + 3]
+        df = pd.DataFrame({'x': labels})
+        encoder = encoders.OrdinalEncoder(cols=['x'])
+        restored = encoder.inverse_transform(encoder.fit_transform(df))
+        self.assertEqual(labels, restored['x'].tolist())
+
+    def test_large_integer_categories_with_missing_values_at_fit(self):
+        """A missing row must not turn a fitted integer label into an unknown category."""
+        cases = [('Int64', 2**53), ('UInt64', 2**63), (object, 2**60), ('category', 2**60)]
+        for dtype, first in cases:
+            with self.subTest(dtype=dtype):
+                missing = np.nan if dtype is object else pd.NA
+                labels = pd.Series([first, missing, first + 1, first], dtype=dtype)
+                df = pd.DataFrame({'x': labels})
+                encoder = encoders.OrdinalEncoder(cols=['x'])
+                encoded = encoder.fit_transform(df)
+                self.assertEqual([1, 3, 2, 1], encoded['x'].tolist())
+                pd.testing.assert_frame_equal(encoder.inverse_transform(encoded), df)
+
+    def test_transform_time_missing_uses_sentinel_code(self):
+        """A transform-time missing value maps to the missing sentinel code."""
+        labels = [2**60 + 1, 2**60 + 2]
+        encoder = encoders.OrdinalEncoder(cols=['x'], handle_missing='value')
+        encoder.fit(pd.DataFrame({'x': labels}))
+        query = pd.DataFrame({'x': pd.Series([labels[0], pd.NA, labels[1]], dtype='Int64')})
+        out = encoder.transform(query)
+        self.assertEqual([1, util.MISSING_SENTINEL, 2], out['x'].tolist())
+
+    def test_return_nan_missing_keeps_large_integer_identity(self):
+        """handle_missing='return_nan' keeps large integer identity and returns NaN for missing."""
+        labels = [2**60 + 1, 2**60 + 2]
+        df = pd.DataFrame({'x': labels})
+        encoder = encoders.OrdinalEncoder(cols=['x'], handle_missing='return_nan')
+        out = encoder.fit_transform(df)
+        self.assertEqual([1, 2], out['x'].tolist())
+        query = pd.DataFrame({'x': pd.Series([pd.NA, labels[1]], dtype='Int64')})
+        out = encoder.transform(query)
+        self.assertTrue(pd.isna(out['x'].iloc[0]))
+        self.assertEqual(2, out['x'].iloc[1])
+
+    def test_supervised_encoders_accept_large_integer_categories(self):
+        """Supervised encoders map each large integer label deterministically."""
+        labels = [2**60 + 1, 2**60 + 2, 2**60 + 3, 2**60 + 4]
+        X = pd.DataFrame({'x': labels * 3})
+        y = pd.Series([0, 1, 1, 0] * 3)
+        for name in (
+            'TargetEncoder',
+            'WOEEncoder',
+            'MEstimateEncoder',
+            'CatBoostEncoder',
+            'QuantileEncoder',
+            'JamesSteinEncoder',
+            'GLMMEncoder',
+            'SummaryEncoder',
+        ):
+            with self.subTest(encoder=name):
+                cls = getattr(encoders, name, None)
+                if cls is None:
+                    continue
+                encoder = cls(cols=['x'])
+                out = encoder.fit_transform(X, y)
+                if name == 'CatBoostEncoder':
+                    out = encoder.transform(X)
+                encoded = [c for c in out.columns if c == 'x' or c.startswith('x_')]
+                self.assertTrue(encoded)
+                per_label = out[encoded[0]].groupby(X['x'].to_numpy()).nunique().max()
+                self.assertEqual(1, per_label)
+
+    def test_target_encoder_keeps_large_integer_groups_distinct(self):
+        """TargetEncoder keeps the per-label statistics of large integer groups distinct."""
+        labels = [2**60 + 1, 2**60 + 2, 2**60 + 3, 2**60 + 4]
+        X = pd.DataFrame({'x': labels * 3})
+        y = pd.Series([0, 1, 2, 3] * 3)
+        out = encoders.TargetEncoder(cols=['x']).fit_transform(X, y)
+        self.assertEqual(4, out['x'].nunique())

@@ -81,6 +81,54 @@ X_t = pd.DataFrame(
 class TestCountEncoder(TestCase):
     """Unit tests for the CountEncoder."""
 
+    def test_refit_clears_previous_min_groups(self):
+        """Categories that are no longer rare get counts from the new training data."""
+        first = pd.DataFrame({'cat': ['a', 'b'] + ['c'] * 6})
+        second = pd.DataFrame({'cat': ['a'] * 4 + ['b'] * 3 + ['c'] * 2})
+        for normalize in (False, True):
+            for min_group_size in (2, 0.2):
+                with self.subTest(normalize=normalize, min_group_size=min_group_size):
+                    enc = encoders.CountEncoder(
+                        min_group_size=min_group_size,
+                        normalize=normalize,
+                        combine_min_nan_groups=False,
+                    )
+                    enc.fit(first)
+                    self.assertTrue(enc._min_group_categories)
+                    enc.fit(second)
+                    result = enc.transform(pd.DataFrame({'cat': ['a', 'b', 'c', 'new']}))
+                    expected = np.array([4, 3, 2, 0], dtype=float)
+                    if normalize:
+                        expected /= len(second)
+                    np.testing.assert_allclose(result['cat'], expected)
+
+    def test_refit_after_disabling_min_groups(self):
+        """Disabling grouping before refitting removes the learned grouping map."""
+        data = pd.DataFrame({'cat': ['a', 'b'] + ['c'] * 6})
+        enc = encoders.CountEncoder(min_group_size=2)
+        enc.fit(data)
+        enc.set_params(min_group_size=None)
+        result = enc.fit_transform(data)
+        np.testing.assert_array_equal(result['cat'], [1, 1, 6, 6, 6, 6, 6, 6])
+
+    def test_refit_clears_min_groups_per_column(self):
+        """Refitting clears old groups even when another column still needs grouping."""
+        first = pd.DataFrame(
+            {'left': ['a', 'b'] + ['c'] * 6, 'right': ['x'] * 4 + ['y'] * 4}
+        )
+        second = pd.DataFrame(
+            {'left': ['a'] * 4 + ['b'] * 4, 'right': ['x', 'y'] + ['z'] * 6}
+        )
+        enc = encoders.CountEncoder(
+            min_group_size={'left': 2, 'right': 2},
+            min_group_name={'left': 'rare_left', 'right': 'rare_right'},
+            combine_min_nan_groups=False,
+        )
+        enc.fit(first)
+        result = enc.fit_transform(second)
+        np.testing.assert_array_equal(result['left'], [4] * 8)
+        np.testing.assert_array_equal(result['right'], [2, 2, 6, 6, 6, 6, 6, 6])
+
     def test_count_defaults(self):
         """Test the defaults are working as expected on 'none' and 'categorical'.
 
@@ -302,10 +350,10 @@ class TestCountEncoder(TestCase):
         When normalize=True, encoded values are proportions with inherently small variance.
         The invariance check should not falsely flag these columns as invariant.
         """
-        np.random.seed(42)
+        rng = np.random.default_rng(42)
         n = 1000
         categories = [f"cat_{i}" for i in range(40)]
-        data = np.random.choice(categories, size=n)
+        data = rng.choice(categories, size=n)
         df = pd.DataFrame({"col": data})
 
         enc = encoders.CountEncoder(
@@ -327,10 +375,10 @@ class TestCountEncoder(TestCase):
         Regression test for https://github.com/scikit-learn-contrib/category_encoders/issues/457.
         This is the exact combination reported in the issue.
         """
-        np.random.seed(42)
+        rng = np.random.default_rng(42)
         n = 1000
         categories = [f"cat_{i}" for i in range(40)]
-        data = np.random.choice(categories, size=n)
+        data = rng.choice(categories, size=n)
         df = pd.DataFrame({"col": data})
 
         enc = encoders.CountEncoder(
@@ -381,3 +429,37 @@ class TestCountEncoder(TestCase):
 
         # For 'na_categorical' (normalize=True): float should stay as-is (already a proportion)
         self.assertEqual(enc._min_group_size['na_categorical'], 0.30)
+
+    def test_handle_missing_return_nan_with_handle_unknown_error(self):
+        """Missing values are returned as NaN rather than raising as unknown."""
+        X_fit = pd.DataFrame({'col': ['a', 'a', 'b', np.nan]})
+        enc = encoders.CountEncoder(handle_unknown='error', handle_missing='return_nan')
+        enc.fit(X_fit)
+
+        out = enc.transform(pd.DataFrame({'col': ['a', np.nan, 'b']}))
+        pd.testing.assert_series_equal(
+            out['col'], pd.Series([2.0, np.nan, 1.0], name='col'), check_dtype=False
+        )
+        with self.assertRaises(ValueError):
+            enc.transform(pd.DataFrame({'col': ['unseen']}))
+
+    def test_handle_missing_return_nan_with_handle_unknown_value(self):
+        """Unknown labels are encoded as 0 while missing values stay NaN."""
+        X_fit = pd.DataFrame({'col': ['a', 'a', 'b', np.nan]})
+        enc = encoders.CountEncoder(handle_unknown='value', handle_missing='return_nan')
+        enc.fit(X_fit)
+
+        out = enc.transform(pd.DataFrame({'col': ['a', np.nan, 'unseen']}))
+        pd.testing.assert_series_equal(
+            out['col'], pd.Series([2.0, np.nan, 0.0], name='col'), check_dtype=False
+        )
+
+    def test_large_int_labels_are_not_merged(self):
+        """Integer labels above 2**53 keep their identity instead of being cast to float64."""
+        big = 2**62
+        X_fit = pd.DataFrame({'col': [big, big + 1, 5, 5, big]})
+        enc = encoders.CountEncoder(cols=['col'])
+
+        out = enc.fit_transform(X_fit)
+
+        self.assertListEqual(out['col'].tolist(), [2, 1, 2, 2, 2])

@@ -10,6 +10,8 @@ import pandas as pd
 
 import category_encoders.utils as util
 
+PANDAS_MAJOR = int(pd.__version__.split('.')[0])
+
 __author__ = 'willmcginnis'
 
 
@@ -61,6 +63,23 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         Set to 0 for zero-indexed labels, which can be convenient when feeding
         the encoded values into models that expect zero-indexed inputs such as
         embedding layers.
+
+    min_group_size: int or float, optional
+        minimum group size needed for a category to be encoded as its own
+        group; smaller categories are lumped into a single "leftovers" group
+        before fitting. An int is an absolute group size, a float is a
+        fraction of the number of rows. Default None, which disables lumping.
+    min_group_name: str, optional
+        name of the leftovers group created by `min_group_size`. Default
+        None, in which case the names of the lumped categories are joined
+        alphabetically with a `_` delimiter. The generated name is suffixed
+        with `#` as needed to keep it distinct from retained categories. An
+        explicit name that matches a retained category raises `ValueError`.
+    combine_min_nan_groups: bool or 'force', optional
+        whether the missing-values group is folded into the leftovers group
+        created by `min_group_size`. True folds it in when it is itself below
+        the threshold (the default), 'force' always folds it in, and False
+        never does. 'force' requires `handle_missing` != 'return_nan'.
 
     Example
     -------
@@ -188,13 +207,7 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         p: array, the same size of X_in
 
         """
-        # fail fast
-        if self._dim is None:
-            raise ValueError('Must train encoder before it can be used to inverse_transform data')
-
-        # first check the type and make deep copy; re-attach the fitted output names
-        # for arraylike input, matching the BaseN/OneHot inverse_transform precedent
-        X = util.convert_input(X_in, columns=self.feature_names_out_, deep=True)
+        X, _ = self._inverse_transform_prologue(X_in)
 
         # then make sure that it is the right size
         if X.shape[1] != self._dim:
@@ -207,7 +220,7 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                 raise ValueError(f'Unexpected input dimension {X.shape[1]}, expected {self._dim}')
 
         if not list(self.cols):
-            return X if self.return_df else X.to_numpy()
+            return self._inverse_transform_output(X)
 
         if self.handle_unknown == 'value':
             for col in self.cols:
@@ -230,9 +243,11 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         for switch in self.mapping:
             column_mapping = switch.get('mapping')
             inverse = pd.Series(data=column_mapping.index, index=column_mapping.values)
-            X[switch.get('col')] = X[switch.get('col')].map(inverse).astype(switch.get('data_type'))
+            X[switch.get('col')] = util.restore_decoded_dtype(
+                X[switch.get('col')].map(inverse), switch.get('data_type')
+            )
 
-        return X if self.return_df else X.to_numpy()
+        return self._inverse_transform_output(X)
 
     @staticmethod
     def ordinal_encoding(
@@ -288,11 +303,15 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         """Map one column through its fitted category-to-code mapping."""
         # Convert to object to accept np.nan (dtype string doesn't)
         # fillna changes None and pd.NA to np.nan
-        try:
-            with pd.option_context('future.no_silent_downcasting', True):
-                values = values.astype('object').fillna(np.nan).map(col_mapping)
-        except pd._config.config.OptionError:  # old pandas versions
+        if PANDAS_MAJOR >= 3:
+            # pandas 3 never downcasts silently, and 3.1 deprecates the option that opted in to it
             values = values.astype('object').fillna(np.nan).map(col_mapping)
+        else:
+            try:
+                with pd.option_context('future.no_silent_downcasting', True):
+                    values = values.astype('object').fillna(np.nan).map(col_mapping)
+            except pd._config.config.OptionError:  # old pandas versions
+                values = values.astype('object').fillna(np.nan).map(col_mapping)
         if util.is_category(values.dtype):
             nan_identity = col_mapping.loc[col_mapping.index.isna()].array[0]
             values = values.cat.add_categories(nan_identity)
@@ -317,7 +336,7 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             return values.fillna(util.UNKNOWN_SENTINEL)
         if handle_unknown == 'error':
             if unknown_mask.any():
-                raise ValueError(f'Unexpected categories found in column {column}')
+                raise ValueError(util.UNKNOWN_CATEGORY_MESSAGE.format(column=column))
         elif callable(handle_unknown):
             # each unseen raw value is passed to the callable individually, so unlike
             # handle_missing (a single conceptual nan) this bypasses evaluate_handle_callable
@@ -378,7 +397,12 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         nan_identity = np.nan
         categories = OrdinalEncoder._get_categories(values)
 
-        index = pd.Series(categories).fillna(nan_identity).unique()
+        # Inferring a Series from integers and NaN rounds large labels to float64
+        # before unique() can distinguish them.
+        if values.hasnans and pd.api.types.infer_dtype(categories, skipna=True) == 'integer':
+            index = pd.Index(categories, dtype=object).unique()
+        else:
+            index = pd.Series(categories).fillna(nan_identity).unique()
 
         data = pd.Series(
             index=index,
@@ -386,13 +410,13 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         )
 
         if handle_missing == 'value' and ~data.index.isna().any():
-            data.loc[nan_identity] = util.MISSING_SENTINEL
+            data = util.append_sentinel_row(data, nan_identity, util.MISSING_SENTINEL)
         elif handle_missing == 'return_nan':
-            data.loc[nan_identity] = util.MISSING_SENTINEL
+            data = util.append_sentinel_row(data, nan_identity, util.MISSING_SENTINEL)
         elif callable(handle_missing) or isinstance(handle_missing, util.NUMERIC_SCALARS):
             # reserve the missing code so transform can replace it with
             # the user's scalar / callable result
-            data.loc[nan_identity] = util.MISSING_SENTINEL
+            data = util.append_sentinel_row(data, nan_identity, util.MISSING_SENTINEL)
 
         return data
 
@@ -419,10 +443,14 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                 raise KeyError("Mapping must contain a key 'col' for each column to encode")
             if 'mapping' not in mapping_el:
                 raise KeyError("Mapping must contain a key 'mapping' for each column to encode")
-            mapping = mapping_el['mapping']
-            if isinstance(mapping_el, dict):
-                # convert to dict in order to standardise
-                mapping_el['mapping'] = pd.Series(mapping)
+            mapping = pd.Series(mapping_el['mapping'])
+            # Canonicalise missing-value keys (None, pd.NA, NaN) to np.nan. Without this,
+            # pandas < 3 keeps a None key in an object index, which never matches the NaN
+            # that missing values become in _map_column, while pandas >= 3 infers a str
+            # index that stores None as NaN. The same supplied mapping would then encode
+            # missing values differently depending on the installed pandas version.
+            mapping.index = util.normalize_missing(mapping.index)
+            mapping_el['mapping'] = mapping
             if 'data_type' not in mapping_el:
                 mapping_el['data_type'] = mapping_el['mapping'].index.dtype
         return supplied_mapping
