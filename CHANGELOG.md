@@ -258,6 +258,12 @@ Unreleased
 * Fix: ``BaseNEncoder`` now validates ``base`` as a positive integer,
   raising a clear ``ValueError`` for invalid values instead of failing
   later with a cryptic error.
+* Fix: ``HashingEncoder`` hashes the labels of integer columns the same way whether or
+  not the batch has missing values. A missing value in a nullable integer or integer
+  categorical column turned the others into floats, so ``1`` was hashed as ``1.0`` and a
+  row could get a different encoding on its own than in a batch. Integers above 2**53
+  could also be rounded to the same label. Encodings of such columns change in batches
+  with missing values; models trained on them should be refitted.
 
 v.2.13.0
 =

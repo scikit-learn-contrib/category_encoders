@@ -231,6 +231,19 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         return X
 
     @staticmethod
+    def _to_numpy(df: pd.DataFrame) -> np.ndarray:
+        """Convert the dataframe to an array without turning integers into floats.
+
+        Integer columns that can hold missing values become floats as soon as one is
+        missing. The label 1 would then be hashed as '1.0', and a row would get a
+        different encoding depending on the other rows it is transformed with.
+        """
+        dtypes = [getattr(dtype, 'categories', dtype) for dtype in df.dtypes]
+        if df.isna().any(axis=None) and all(map(pd.api.types.is_integer_dtype, dtypes)):
+            return df.astype(object).to_numpy()
+        return df.to_numpy()
+
+    @staticmethod
     def hash_chunk(hash_method: str, np_df: np.ndarray, N: int) -> np.ndarray:
         """Perform hashing on the given numpy array.
 
@@ -295,7 +308,7 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         """
         if hashing_method is None:
             hashing_method = self.hash_method
-        np_df = df.to_numpy()
+        np_df = self._to_numpy(df)
         ctx = multiprocessing.get_context(self.process_creation_method)
 
         with ProcessPoolExecutor(max_workers=self.max_process, mp_context=ctx) as executor:
@@ -333,7 +346,7 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         """
         if hashing_method is None:
             hashing_method = self.hash_method
-        np_df = df.to_numpy()
+        np_df = self._to_numpy(df)
 
         result = HashingEncoder.hash_chunk(hashing_method, np_df, N)
 
