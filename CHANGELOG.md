@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: cloning a fitted ``OrdinalEncoder`` no longer carries over the learned
+  mapping. The clone took it for a supplied mapping and never refit, so
+  cross-validating a pipeline that had been fitted before encoded categories
+  missing from that earlier fit as unknown.
 
 * Fix: ``PolynomialWrapper`` now works with ``SummaryEncoder`` and with encoders
   that use ``composite_cols``. It selected the encoded columns by their input
