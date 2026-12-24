@@ -165,22 +165,13 @@ class CountEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
 
     def _transform(self, X):
         for col in self.cols:
-            # Treat None as np.nan
-            X[col] = pd.Series(
-                [el if el is not None else np.nan for el in X[col]], index=X[col].index
-            )
-            if self.handle_missing == 'value':
-                if not util.is_category(X[col].dtype):
-                    X[col] = X[col].fillna(np.nan)
-
-            if self._min_group_size is not None:
-                if col in self._min_group_categories.keys():
-                    X[col] = X[col].map(self._min_group_categories[col]).fillna(X[col])
+            # Inferring a dtype from integers and missing values can round labels above 2**53.
+            labels = self._lump_column(X[col], self._min_group_categories.get(col))
 
             # NaN produced by handle_missing='return_nan' is not an unknown label
-            missing = X[col].isna()
-            unknown = util.get_unknown_categories_mask(X[col], self.mapping[col].index)
-            X[col] = X[col].astype(object).map(self.mapping[col])
+            missing = labels.isna()
+            unknown = util.get_unknown_categories_mask(labels, self.mapping[col].index)
+            X[col] = labels.map(self.mapping[col])
             if self._handle_missing[col] != 'return_nan':
                 # missing values are only unknown when the fitted map has no NaN key
                 unknown = unknown | (missing & X[col].isna())
@@ -209,18 +200,17 @@ class CountEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             ordinal_encoding = [
                 m['mapping'] for m in self.ordinal_encoder.mapping if m['col'] == col
             ][0]
+            if self._handle_missing[col] == 'return_nan':
+                # Add the missing entry while the index still holds ordinal codes.
+                # Appending NaN to the decoded index can coerce large labels to float64.
+                mapping_values.loc[ordinal_encoding.loc[np.nan]] = np.nan
+
             reversed_ordinal_enc = {v: k for k, v in ordinal_encoding.to_dict().items()}
             # build an object index so that int labels are not cast to float64 (lossy above 2**53)
             mapping_values.index = pd.Index(
                 [reversed_ordinal_enc.get(k, np.nan) for k in mapping_values.index], dtype=object
             )
             self.mapping[col] = mapping_values
-
-            if self._handle_missing[col] == 'return_nan':
-                self.mapping[col][np.nan] = np.nan
-
-            # elif self._handle_missing[col] == 'value':
-            # test_count.py failing     self.mapping[col].loc[-2] = 0
 
         if any(val is not None for val in self._min_group_size.values()):
             self.combine_min_categories(X)

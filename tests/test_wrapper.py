@@ -6,6 +6,7 @@ import category_encoders as encoders
 import numpy as np
 import pandas as pd
 from category_encoders.wrapper import NestedCVWrapper, PolynomialWrapper
+from sklearn.base import clone
 from sklearn.model_selection import GroupKFold, KFold, StratifiedKFold
 
 import tests.helpers as th
@@ -86,6 +87,40 @@ class TestMultiClassWrapper(TestCase):
         )
 
         pd.testing.assert_frame_equal(result, result2)
+
+    def test_encoders_that_rename_columns(self):
+        """Encoders whose output columns are not named like the input columns work too."""
+        x = pd.DataFrame(
+            {
+                'size': ['s', 'm', 's', 'l', 'm', 'l', 's', 'm'],
+                'price': [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+                'color': ['r', 'r', 'g', 'g', 'r', 'g', 'g', 'r'],
+            }
+        )
+        y = pd.Series(['a', 'b', 'c', 'a', 'b', 'c', 'c', 'a'])
+        for encoder, columns in [
+            (
+                encoders.SummaryEncoder(cols=['size', 'color'], quantiles=[0.25, 0.75]),
+                ['size_25', 'size_75', 'color_25', 'color_75'],
+            ),
+            (
+                encoders.TargetEncoder(cols=['color'], composite_cols=[('size', 'color')]),
+                ['size|color'],
+            ),
+        ]:
+            with self.subTest(encoder=type(encoder).__name__):
+                wrapper = PolynomialWrapper(encoder)
+                result = wrapper.fit_transform(x, y)
+
+                expected = {'price': x['price']}
+                for label in ['b', 'c']:
+                    binary = clone(encoder).fit(x, (y == label).astype(int)).transform(x)
+                    expected.update({f'{col}_{label}': binary[col] for col in columns})
+                self.assertCountEqual(result.columns, expected)
+                pd.testing.assert_frame_equal(
+                    result, pd.DataFrame(expected)[result.columns], check_dtype=False
+                )
+                pd.testing.assert_frame_equal(wrapper.transform(x.iloc[:3]), result.iloc[:3])
 
     def test_refit_stateless(self):
         """Test that when the encoder is fitted multiple times no old state is carried."""
