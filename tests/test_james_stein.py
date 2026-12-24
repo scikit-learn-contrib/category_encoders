@@ -344,14 +344,48 @@ class TestJamesSteinHardening(TestCase):
         y_other = pd.Series([1, 1, 1, 0] * 5)
         expected = encoders.JamesSteinEncoder(model='binary').fit_transform(X, y)
 
-        minimize = scipy.optimize.minimize
+        brentq = scipy.optimize.brentq
 
-        def minimize_then_fit_other(*args, **kwargs):
-            result = minimize(*args, **kwargs)
-            with patch.object(scipy.optimize, 'minimize', minimize):
+        def solve_then_fit_other(*args, **kwargs):
+            result = brentq(*args, **kwargs)
+            with patch.object(scipy.optimize, 'brentq', brentq):
                 encoders.JamesSteinEncoder(model='binary').fit(X_other, y_other)
             return result
 
-        with patch.object(scipy.optimize, 'minimize', minimize_then_fit_other):
+        with patch.object(scipy.optimize, 'brentq', solve_then_fit_other):
             out = encoders.JamesSteinEncoder(model='binary').fit_transform(X, y)
         pd.testing.assert_frame_equal(out, expected)
+
+    def test_binary_model_finds_spread_between_categories(self):
+        """The between-category spread is found for any number of categories.
+
+        The search for sigma could stop at its starting point near zero. The
+        encoding then kept about 2 % of the spread of the log-odds ratios.
+        """
+        n = 20
+        for k in (10, 50, 100, 200):
+            with self.subTest(categories=k):
+                positives = np.linspace(2, 18, k).round().astype(int)
+                X = pd.DataFrame({'cat': np.repeat(np.arange(k), n)})
+                y = pd.Series((np.tile(np.arange(n), k) < np.repeat(positives, n)).astype(int))
+                encoder = encoders.JamesSteinEncoder(cols=['cat'], model='binary')
+                encoded = encoder.fit_transform(X, y)['cat'].to_numpy()[::n]
+
+                rest = y.sum() - positives
+                rest_count = n * (k - 1)
+                log_odds_ratio = np.log(
+                    (positives + 0.5)
+                    * (rest_count - rest + 0.5)
+                    / ((n - positives + 0.5) * (rest + 0.5))
+                )
+                kept = encoded.std() / log_odds_ratio.std()
+                self.assertGreater(kept, 0.7)
+                self.assertLess(kept, 0.85)
+
+    def test_binary_model_shrinks_noise(self):
+        """Differences no larger than the sampling noise are almost removed."""
+        X = pd.DataFrame({'cat': np.repeat(np.arange(50), 20)})
+        positives = np.tile([9, 10, 11, 10, 10], 10)
+        y = pd.Series((np.tile(np.arange(20), 50) < np.repeat(positives, 20)).astype(int))
+        out = encoders.JamesSteinEncoder(cols=['cat'], model='binary').fit_transform(X, y)
+        self.assertLess(out['cat'].abs().max(), 0.02)
