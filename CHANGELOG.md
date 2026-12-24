@@ -6,6 +6,10 @@ Unreleased
   cross-validating a pipeline that had been fitted before encoded categories
   missing from that earlier fit as unknown.
 
+* Fix: ``HashingEncoder`` hashes list-like cells (lists, numpy arrays) again
+  instead of raising ``ValueError``. The missing-value check added for #653
+  called ``pd.isna`` on every cell, which returns an array for list-like
+  values; it now only applies to scalars.
 * Fix: ``NestedCVWrapper`` now checks DataFrame columns against the full fit
   as it does for NumPy output. With ``drop_invariant=True``, different folds
   could silently introduce NaNs or leave training and prediction with
