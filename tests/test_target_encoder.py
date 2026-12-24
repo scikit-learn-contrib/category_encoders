@@ -102,6 +102,18 @@ class TestTargetEncoder(TestCase):
             },
         }
 
+    def test_float32_means_match_float64(self):
+        """Accumulate both the prior and the category means in double precision."""
+        train = pd.DataFrame({'group': ['a', 'a', 'a', 'b', 'b']})
+        test = pd.DataFrame({'group': ['a', 'b', 'new']})
+        for values in ([2**24, 1, -(2**24), 0, 0], [2**127, 2**127, 2**127, 0, 0]):
+            with self.subTest(values=values):
+                y = np.array(values, dtype=np.float32)
+                encoder = encoders.TargetEncoder(cols=['group'], min_samples_leaf=3, smoothing=1)
+                expected = encoder.fit(train, y.astype(float)).transform(test)
+                actual = encoder.fit(train, y).transform(test)
+                np.testing.assert_allclose(actual['group'], expected['group'])
+
     def test_row_list_preserves_distinct_target_means(self):
         """A row list must not cast later targets to the precision of its first value."""
         train = pd.DataFrame({'region': ['north', 'north', 'south', 'south']})
