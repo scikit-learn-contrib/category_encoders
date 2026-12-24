@@ -5,7 +5,6 @@ import time
 import warnings
 
 import category_encoders
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn import linear_model
@@ -17,8 +16,6 @@ from sklearn.preprocessing import StandardScaler
 from examples.source_data.loaders import get_cars_data
 
 warnings.filterwarnings(action='ignore', category=DataConversionWarning)
-
-plt.style.use('ggplot')
 
 __author__ = 'willmcginnis'
 
@@ -99,6 +96,11 @@ def main(loader, name):
     )
 
     raw = pd.DataFrame.from_dict(raw_scores_ds)
+    # Imported here so importing the module (e.g. from the test suite) does not
+    # require matplotlib, which is not a dev dependency.
+    import matplotlib.pyplot as plt
+
+    plt.style.use('ggplot')
     ax = raw.plot(kind='box', return_type='axes')
     plt.title('Scores for Encodings on %s Dataset' % (name,))
     plt.ylabel('Score (higher is better)')
