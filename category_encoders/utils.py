@@ -163,7 +163,11 @@ def convert_inputs(
         elif not X_is_pandas:
             X.index = y.index
 
-        if any(X.index != y.index):
+        # Index.equals treats missing row labels in the same positions as equal.
+        # Different index dtypes (e.g. Int64 and int64) can still label the same rows.
+        if not X.index.equals(y.index) and not X.index.astype(object).equals(
+            y.index.astype(object)
+        ):
             msg = (
                 '`X` and `y` both have indexes, but they do not match. If you are shuffling '
                 'your input data on purpose (e.g. via permutation_test_score) use '

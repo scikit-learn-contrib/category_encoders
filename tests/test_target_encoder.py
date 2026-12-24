@@ -102,6 +102,25 @@ class TestTargetEncoder(TestCase):
             },
         }
 
+    def test_aligned_missing_index_labels(self):
+        """Missing index labels must match positionally, just like ordinary row labels."""
+        X = pd.DataFrame({'city': ['a', 'a', 'b', 'b']})
+        y = pd.Series([0, 1, 1, 1])
+        expected = encoders.TargetEncoder(cols=['city']).fit_transform(X, y)
+        for index in (
+            pd.Index([1, np.nan, 3, 4]),
+            pd.DatetimeIndex(['2024-01-01', None, '2024-01-03', '2024-01-04']),
+            pd.Index([1, pd.NA, 3, 4], dtype='Int64'),
+        ):
+            with self.subTest(dtype=index.dtype):
+                indexed_X, indexed_y = X.set_axis(index), y.set_axis(index.copy())
+                actual = encoders.TargetEncoder(cols=['city']).fit_transform(indexed_X, indexed_y)
+                pd.testing.assert_frame_equal(actual, expected.set_axis(index))
+                with self.assertRaisesRegex(ValueError, 'indexes, but they do not match'):
+                    encoders.TargetEncoder(cols=['city']).fit(
+                        indexed_X, indexed_y.iloc[[1, 0, 2, 3]]
+                    )
+
     def test_row_list_preserves_distinct_target_means(self):
         """A row list must not cast later targets to the precision of its first value."""
         train = pd.DataFrame({'region': ['north', 'north', 'south', 'south']})
