@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: ``OneHotEncoder`` no longer returns zero columns for a column that was
+  all missing at fit time. The column previously encoded to nothing, so
+  ``transform`` output had the wrong width and ``inverse_transform`` raised.
+  All-missing columns now round-trip, restoring ``MISSING_SENTINEL`` on decode.
+
 * CI: pull requests that change files under ``category_encoders/`` or
   ``tests/`` must now include a ``CHANGELOG.md`` entry (or carry the
   ``no-changelog`` label for test-only changes). The check runs as a step in
