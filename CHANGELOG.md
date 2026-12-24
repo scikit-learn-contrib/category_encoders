@@ -1,17 +1,14 @@
 Unreleased
 ==========
 
-<<<<<<< HEAD
 * Fix: cloning a fitted ``OrdinalEncoder`` no longer carries over the learned
   mapping. The clone took it for a supplied mapping and never refit, so
   cross-validating a pipeline that had been fitted before encoded categories
   missing from that earlier fit as unknown.
 
-=======
 * Fix: ``CountEncoder`` preserves large integer labels in batches with missing
   values, including when ``min_group_size`` is enabled. Rounding could assign
   the wrong count or raise ``InvalidIndexError`` with ``handle_missing='return_nan'``.
->>>>>>> upstream/master
 * Fix: ``PolynomialWrapper`` now works with ``SummaryEncoder`` and with encoders
   that use ``composite_cols``. It selected the encoded columns by their input
   names, which these encoders don't keep, and raised a ``KeyError``.
