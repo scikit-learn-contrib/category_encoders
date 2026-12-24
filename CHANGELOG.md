@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: cloning a fitted ``OrdinalEncoder`` no longer carries over the learned
+  mapping. The clone took it for a supplied mapping and never refit, so
+  cross-validating a pipeline that had been fitted before encoded categories
+  missing from that earlier fit as unknown.
+
 * Fix: ``TargetEncoder`` now computes the global and per-group means of
   low-precision floating-point targets in double precision. Intermediate
   sums could lose small values or overflow even when the means were finite.
