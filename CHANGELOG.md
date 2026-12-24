@@ -5,6 +5,23 @@ Unreleased
   instead of raising ``ValueError``. The missing-value check added for #653
   called ``pd.isna`` on every cell, which returns an array for list-like
   values; it now only applies to scalars.
+* Fix: ``NestedCVWrapper`` now checks DataFrame columns against the full fit
+  as it does for NumPy output. With ``drop_invariant=True``, different folds
+  could silently introduce NaNs or leave training and prediction with
+  different features.
+* Fix: ``CountEncoder`` preserves large integer labels in batches with missing
+  values, including when ``min_group_size`` is enabled. Rounding could assign
+  the wrong count or raise ``InvalidIndexError`` with ``handle_missing='return_nan'``.
+* Fix: ``PolynomialWrapper`` now works with ``SummaryEncoder`` and with encoders
+  that use ``composite_cols``. It selected the encoded columns by their input
+  names, which these encoders don't keep, and raised a ``KeyError``.
+* Fix: ``JamesSteinEncoder(model='binary')`` now always finds the spread of the
+  log-odds ratios between categories. The search could stop at its starting
+  point, mostly with many categories. Every category was then encoded close to
+  the mean, as if the feature had no effect.
+* Fix: ``WOEEncoder`` and ``JamesSteinEncoder(model='binary')`` no longer raise
+  ``TypeError`` on pandas 3 when the target has a pyarrow integer or floating
+  dtype, for example after ``pd.read_csv(..., dtype_backend='pyarrow')``.
 * CI: pull requests that change files under ``category_encoders/`` or
   ``tests/`` must now include a ``CHANGELOG.md`` entry (or carry the
   ``no-changelog`` label for test-only changes). The check runs as a step in
@@ -49,6 +66,10 @@ Unreleased
 * Fix: ``MEstimateEncoder`` now widens low-precision floating targets and
   integer targets at risk of overflow before summing. Overflow could produce
   infinite encodings or reverse the sign of a category estimate.
+
+* Fix: ``NestedCVWrapper`` now rejects splits that use a held-out row for
+  training in the same fold. Such splits could leak the row's target into
+  its out-of-fold encoding even when every row was held out exactly once.
 
 * Fix: ``BaseEncoder`` ``min_group_size`` lumping now handles nullable numeric
   dtypes (``Int64``, ``UInt64``, ``Float64``) containing ``pd.NA``. Previously
