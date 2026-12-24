@@ -308,7 +308,7 @@ def test_parallel_matches_serial_output():
     assert_frame_equal(parallel, serial)
 
 
-@pytest.mark.parametrize('n_components', [0, -1, 2.5, '8', None])
+@pytest.mark.parametrize('n_components', [True, 0, -1, 2.5, '8', None])
 def test_hashing_invalid_n_components(n_components):
     X = pd.DataFrame({'a': ['x', 'y', 'z']})
     encoder = encoders.HashingEncoder(cols=['a'], n_components=n_components)
