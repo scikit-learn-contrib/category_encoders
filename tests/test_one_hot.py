@@ -312,6 +312,35 @@ class TestOneHotEncoder(TestCase):
 
         pd.testing.assert_frame_equal(train, original)
 
+    def test_all_missing_column_without_a_dummy(self):
+        """Keep row alignment when a fitted column has no observed categories."""
+        train = pd.DataFrame(
+            {'city': [np.nan, np.nan], 'id': [11, 12], 'color': ['red', 'blue']}, index=[7, 3]
+        )
+        for policy in ('return_nan', 'ignore'):
+            with self.subTest(policy=policy):
+                encoder = encoders.OneHotEncoder(cols=['color', 'city'], handle_missing=policy)
+                result = encoder.fit_transform(train)
+                self.assertEqual(result.shape, (2, 3))
+                pd.testing.assert_series_equal(result['id'], train['id'])
+                pd.testing.assert_frame_equal(encoder.inverse_transform(result), train)
+
+    def test_only_missing_columns(self):
+        """Keep the index even when none of the input columns produce dummies."""
+        train = pd.DataFrame({'a': [np.nan, np.nan], 'b': [np.nan, np.nan]}, index=[3, 7])
+        encoder = encoders.OneHotEncoder(cols=['b', 'a'], handle_missing='return_nan')
+        result = encoder.fit_transform(train)
+        self.assertEqual(result.shape, (2, 0))
+        pd.testing.assert_frame_equal(encoder.inverse_transform(result), train)
+
+    def test_all_missing_column_array_round_trip(self):
+        """Restore the missing column of an array in its original position."""
+        train = np.array([[11, np.nan], [12, np.nan]])
+        encoder = encoders.OneHotEncoder(cols=[1], handle_missing='return_nan', return_df=False)
+        result = encoder.fit_transform(train)
+        np.testing.assert_array_equal(result, train[:, :1])
+        np.testing.assert_array_equal(encoder.inverse_transform(result), train)
+
     def test_inverse_transform_missing_and_unknown_return_nan(self):
         """Test the inverse transform with handle_missing and handle_unknown='return_nan'.
 
