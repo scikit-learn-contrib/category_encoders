@@ -139,9 +139,7 @@ class PolynomialWrapper(BaseEstimator, TransformerMixin):
 
             # An encoder can rename, add or drop columns (SummaryEncoder, composite_cols,
             # drop_invariant), so take all but the input columns that it passed through.
-            passthrough = [
-                col for col in feature_encoder.feature_names_in_ if col not in feature_encoder.cols
-            ]
+            passthrough = [col for col in X.columns if col not in feature_encoder.cols]
             kept = [col for col in feature_encoder.cols if col in encoded.columns]
             new_features = encoded[
                 kept + [col for col in encoded.columns if col not in kept + passthrough]

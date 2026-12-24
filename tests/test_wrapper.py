@@ -133,6 +133,14 @@ class TestMultiClassWrapper(TestCase):
                 )
                 pd.testing.assert_frame_equal(wrapper.transform(x.iloc[:3]), result.iloc[:3])
 
+    def test_extra_columns_pass_through(self):
+        """Columns unseen at fit are passed through once, not encoded per class."""
+        X = pd.DataFrame({'c': ['a', 'b', 'c', 'a', 'b', 'c']})
+        y = pd.Series(['x', 'y', 'z', 'x', 'y', 'z'])
+        wrapper = PolynomialWrapper(encoders.TargetEncoder()).fit(X, y)
+        result = wrapper.transform(X.assign(extra=1))
+        self.assertListEqual(list(result.columns), ['extra', 'c_y', 'c_z'])
+
     def test_refit_stateless(self):
         """Test that when the encoder is fitted multiple times no old state is carried."""
         x = pd.DataFrame(
