@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``WOEEncoder`` now widens low-precision floating-point targets before
+  counting positives. With ``float16`` labels, rounding or overflow could
+  produce incorrect or non-finite log odds.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact
