@@ -265,7 +265,21 @@ def convert_input_vector(y: y_type, index: Sequence) -> pd.Series:
         ):  # single empty column in a matrix
             return pd.Series(y[0], name='target', index=index, dtype=float)
         elif len(y) == 1 and isinstance(y[0], list):  # single column in a matrix
-            return pd.Series(y[0], name='target', index=index, dtype=type(y[0][0]))
+            # Infer like the flat-list branch above, so an int-first mixed
+            # list infers float instead of raising pandas' raw coercion error.
+            # Inference can still land on object -- e.g. a mix of signed and
+            # unsigned numpy integer scalars -- and an object target would be
+            # LabelEncoded into positional codes downstream, so fall back to
+            # the first element's type there; a sub-float64 first element is
+            # never pinned, since that would narrow later values (#652).
+            values = y[0]
+            inferred = pd.Series(values, name='target', index=index)
+            if inferred.dtype != object:
+                return inferred
+            dtype = type(values[0])
+            if dtype in (np.float16, np.float32):
+                return inferred
+            return pd.Series(values, name='target', index=index, dtype=dtype)
         else:
             raise ValueError('Unexpected input shape')
     elif isinstance(y, pd.DataFrame):
@@ -541,6 +555,8 @@ def validate_binary_target(y: pd.Series) -> None:
         )
     if y.isna().any():
         raise ValueError('The target column y must not contain missing values.')
+    # pandas 3 cannot reduce a pyarrow-backed array through np.max/np.min
+    unique = np.asarray(unique)
     if np.max(unique) != 1:
         raise ValueError(
             'The target column y must be binary with values {0, 1}. '
@@ -576,6 +592,29 @@ def validate_numeric_param(
         if minimum == 0:
             raise ValueError(f'{name} must be a finite non-negative number')
         raise ValueError(f'{name} must be a finite number not less than {minimum}')
+
+
+def validate_positive_int(
+    value: int,
+    name: str,
+    message_suffix: str | None = None,
+) -> None:
+    """Raise ValueError unless value is an integer of at least 1.
+
+    Shared fit-time check for integer hyperparameters (base, n_components).
+    ``bool`` is rejected explicitly even though it subclasses ``int``: a bare
+    ``True`` silently behaving as 1 hides misconfiguration. Validation happens
+    at fit time only: scikit-learn's contract keeps ``__init__`` free of
+    validation so ``set_params``/``clone`` stay trivial.
+    """
+    is_positive_int = (
+        not isinstance(value, bool) and isinstance(value, (int, np.integer)) and value >= 1
+    )
+    if not is_positive_int:
+        message = f'{name} must be a positive integer (got {value!r})'
+        if message_suffix is not None:
+            message = f'{message}; {message_suffix}'
+        raise ValueError(message)
 
 
 def validate_scalar_handle_value(
@@ -817,6 +856,44 @@ def finalize_encoding_mapping(
         estimate = append_sentinel_row(estimate, MISSING_SENTINEL, handle_missing)
 
     return estimate
+
+
+def expand_encoded_columns(
+    X: pd.DataFrame, mapping: list[dict[str, str | pd.DataFrame]]
+) -> pd.DataFrame:
+    """Replace each encoded column by the columns its mapping expands it to.
+
+    Parameters
+    ----------
+    X: pd.DataFrame
+        Ordinally encoded data. It is not modified.
+    mapping: list[dict[str, str | pd.DataFrame]]
+        Column name and encoding matrix, indexed by ordinal value, per encoded column.
+
+    Returns
+    -------
+    pd.DataFrame
+        Data with every encoded column expanded in its original position.
+    """
+    encoded = {}
+    for switch in mapping:
+        col = switch.get('col')
+        # reindex actually applies the mapping
+        encoded[col] = switch.get('mapping').reindex(X[col]).set_index(X.index)
+
+    # Assemble with a single concat: adding one encoded column at a time copies
+    # the growing frame on every step. Neighbouring columns that are not encoded
+    # stay together in one slice.
+    blocks = []
+    start = 0
+    for stop, col in enumerate(X.columns):
+        if col in encoded:
+            blocks += [X.iloc[:, start:stop], encoded[col]]
+            start = stop + 1
+    blocks.append(X.iloc[:, start:])
+
+    # verify_integrity: an encoded name may collide with another output column
+    return pd.concat(blocks, axis=1, verify_integrity=True)
 
 
 class BaseEncoder(BaseEstimator):
@@ -1331,15 +1408,21 @@ class BaseEncoder(BaseEstimator):
     def _apply_min_group_lumping(self, X: pd.DataFrame) -> None:
         """Fold the labels of `X` into their lumped groups, in place."""
         for col, lumping_map in self.min_group_lumping_.items():
-            # normalize None and pd.NA to np.nan so all missing spellings share one group
-            normalized = self._normalize_for_lumping(X[col])
-            lookup = pd.Series(
-                list(lumping_map.values()),
-                index=pd.Index(list(lumping_map.keys()), dtype=object, tupleize_cols=False),
-                dtype=object,
-            )
-            mapped = normalized.map(lookup)
-            X[col] = mapped.where(mapped.notna(), normalized)
+            X[col] = self._lump_column(X[col], lumping_map)
+
+    def _lump_column(self, values: pd.Series, lumping_map: dict | None) -> pd.Series:
+        """Normalize missing labels and apply any rare-category mapping without rounding IDs."""
+        normalized = self._normalize_for_lumping(values)
+        if not lumping_map:
+            return normalized
+
+        lookup = pd.Series(
+            list(lumping_map.values()),
+            index=pd.Index(list(lumping_map.keys()), dtype=object, tupleize_cols=False),
+            dtype=object,
+        )
+        mapped = normalized.map(lookup)
+        return mapped.where(mapped.notna(), normalized)
 
     def _apply_composite_cols(self, X: pd.DataFrame) -> pd.DataFrame:
         """Validate composite_cols and append one synthetic '|'-joined column per group.
@@ -1350,6 +1433,7 @@ class BaseEncoder(BaseEstimator):
         Returns a new frame; the caller's X is never mutated.
         """
         self.composite_members_ = {}
+        self._composite_fitted_values: dict[str, dict[str, tuple[str, ...]]] = {}
         self._composite_added_cols = []
         if not self.composite_cols:
             return X
@@ -1363,8 +1447,9 @@ class BaseEncoder(BaseEstimator):
         composites: dict[str, pd.Series] = {}
         for group in self._validate_composite_cols(X):
             name = '|'.join(group)
-            composites[name] = self._join_composite(X, group, name)
+            composites[name], fitted_values = self._join_composite(X, group, name)
             self.composite_members_[name] = tuple(group)
+            self._composite_fitted_values[name] = fitted_values
 
         X = pd.concat([X, pd.DataFrame(composites, index=X.index)], axis=1)
         added = [name for name in composites if name not in self.cols]
@@ -1409,12 +1494,16 @@ class BaseEncoder(BaseEstimator):
         return groups
 
     @staticmethod
-    def _join_composite(X: pd.DataFrame, members: tuple[str, ...], name: str) -> pd.Series:
+    def _join_composite(
+        X: pd.DataFrame, members: tuple[str, ...], name: str
+    ) -> tuple[pd.Series, dict[str, tuple[str, ...]]]:
         """Join the member columns of one composite group into a single column.
 
         Distinct member combinations must stay distinct after joining. Rows where any
         member is missing become missing so the regular handle_missing machinery
-        applies to composites unchanged.
+        applies to composites unchanged. Also returns the joined value of every
+        complete row mapped to its member combination, so a later frame can be
+        checked against the combinations seen at fit time.
         """
         missing = X[list(members)].isna().any(axis=1)
         # Render integral floats like integers: a member fitted as int64 is often float64
@@ -1429,13 +1518,14 @@ class BaseEncoder(BaseEstimator):
         # Rows with a missing member become missing anyway, and pandas >= 3 keeps them
         # as NaN through astype(str), so only complete rows can collide.
         complete = ~missing
-        if len(set(joined[complete])) < len(set(map(tuple, parts[complete].to_numpy()))):
+        combinations = list(map(tuple, parts[complete].to_numpy()))
+        if len(set(joined[complete])) < len(set(combinations)):
             raise ValueError(
                 f'Composite column {name!r} is ambiguous: the "|" separator occurs in '
                 'the data, so distinct value combinations collide after joining.'
             )
         joined[missing] = np.nan
-        return joined
+        return joined, dict(zip(joined[complete], combinations, strict=True))
 
     def _add_composite_columns(self, X: pd.DataFrame) -> pd.DataFrame:
         """Rebuild the synthetic composite columns on the transform input.
@@ -1453,10 +1543,23 @@ class BaseEncoder(BaseEstimator):
                 'composite_cols member columns are missing from the transform input: '
                 f'{missing_inputs}'
             )
-        composites = {
-            name: self._join_composite(X, group, name)
-            for name, group in self.composite_members_.items()
-        }
+        composites = {}
+        fitted_values = getattr(self, '_composite_fitted_values', {})
+        for name, group in self.composite_members_.items():
+            joined, combinations = self._join_composite(X, group, name)
+            # A combination that was not in the fit frame can still join to a
+            # fitted value when the separator occurs in the data (('a', 'b|c')
+            # vs the fitted ('a|b', 'c')); encoding it as the fitted
+            # combination would silently return the wrong category's value.
+            for value, combination in combinations.items():
+                fitted_combination = fitted_values.get(name, {}).get(value)
+                if fitted_combination is not None and fitted_combination != combination:
+                    raise ValueError(
+                        f'Composite column {name!r} is ambiguous: the "|" separator '
+                        'occurs in the data, so distinct value combinations collide '
+                        'after joining.'
+                    )
+            composites[name] = joined
         X = X.drop(columns=[name for name in composites if name in X.columns])
         return pd.concat([X, pd.DataFrame(composites, index=X.index)], axis=1)
 

@@ -73,6 +73,8 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         where [colA, colB, ...] are given columns in cols list.
         1:N and 1:M define the hierarchy for each column where 1 is the highest hierarchy
         (top of the tree).  A single column or multiple can be used, as relevant.
+        Rows are matched to the rows of X by index, so the dataframe must contain
+        every index label of the X passed to fit.
 
     min_group_size: int or float, optional
         minimum group size needed for a category to be encoded as its own
@@ -237,6 +239,13 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
                     X_hier = pd.concat([X_hier, df], axis=1)
         elif isinstance(inverted_hierarchy, pd.DataFrame):
             X_hier = inverted_hierarchy
+            # Hierarchy rows are joined to X by index label; a row of X without
+            # a hierarchy row would silently lose its parent levels.
+            if not X.index.isin(X_hier.index).all():
+                raise ValueError(
+                    'The hierarchy dataframe has no rows for some of the index labels of X. '
+                    'Its rows are matched to the rows of X by index.'
+                )
 
         if isinstance(inverted_hierarchy, (dict, pd.DataFrame)):
             enc_hier = OrdinalEncoder(
@@ -274,6 +283,10 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
 
         """
         mapping = {}
+        # Widen before computing the prior and all group means to avoid
+        # losing small contributions or overflowing the intermediate sums.
+        if y.dtype.kind == 'f' and y.dtype.itemsize < 8:
+            y = y.astype(float)
         prior = self._mean = y.mean()
 
         for switch in self.ordinal_encoder.category_mapping:

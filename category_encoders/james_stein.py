@@ -399,17 +399,28 @@ class JamesSteinEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         # Iterative estimation of mu and sigma as given on page 9.
         # This problem is traditionally solved with Newton-Raphson method:
         #   https://en.wikipedia.org/wiki/Newton%27s_method
-        # But we just use sklearn minimizer.
+        # But we use a bracketing root finder, which cannot get stuck.
         def get_mu(sigma, mu_k, sigma_k):
             w_k = 1.0 / (sigma**2 + sigma_k**2)  # Weights depends on sigma
-            return sum(w_k * mu_k) / sum(w_k)  # Mu transitively depends on sigma
+            return np.sum(w_k * mu_k) / np.sum(w_k)  # Mu transitively depends on sigma
 
-        def get_best_sigma(sigma, mu_k, sigma_k, K):
+        def get_excess(sigma, mu_k, sigma_k, K):
             w_k = 1.0 / (sigma**2 + sigma_k**2)
             mu = get_mu(sigma, mu_k, sigma_k)
-            total = sum(w_k * (mu_k - mu) ** 2)  # We want this to be close to K-1
-            loss = abs(total - (K - 1))
-            return loss
+            total = np.sum(w_k * (mu_k - mu) ** 2)  # We want this to be equal to K-1
+            return total - (K - 1)
+
+        def get_best_sigma(mu_k, sigma_k, K):
+            # The excess decreases with sigma. When it is not positive at zero, the
+            # sampling noise alone explains the differences between the categories.
+            if get_excess(0.0, mu_k, sigma_k, K) <= 0:
+                return 0.0
+            # Without the sampling noise (sigma_k = 0), sigma would be the standard
+            # deviation of mu_k. The noise can only lower it, so this is an upper bound.
+            upper = np.std(mu_k, ddof=1)
+            if get_excess(upper, mu_k, sigma_k, K) >= 0:  # equal up to rounding
+                return upper
+            return scipy.optimize.brentq(get_excess, 0.0, upper, args=(mu_k, sigma_k, K))
 
         for switch in self.ordinal_encoder.category_mapping:
             col = switch.get('col')
@@ -417,6 +428,9 @@ class JamesSteinEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
 
             # Calculate sum and count of the target for each unique value in the feature col
             stats = y.groupby(X[col]).agg(['sum', 'count'])  # Count of x_{i,+} and x_i
+
+            if y.dtype == object:
+                stats['sum'] = stats['sum'].astype(float)
 
             # Create 2x2 contingency table
             crosstable = pd.DataFrame()
@@ -442,24 +456,15 @@ class JamesSteinEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
                         (crosstable[:, 0] + 0.5)
                         * (crosstable[:, 3] + 0.5)
                         / ((crosstable[:, 1] + 0.5) * (crosstable[:, 2] + 0.5))
-                    )
+                    ).astype(np.float64)
 
                     # Standard deviation estimate for 2x2 contingency table as given in equation 2.
                     # The explanation of the equation is given in:
                     #   https://stats.stackexchange.com/questions/266098/how-do-i-calculate-the-standard-deviation-of-the-log-odds
-                    sigma_k = np.sqrt(np.sum(1.0 / (crosstable + 0.5), axis=1))
+                    sigma_k = np.sqrt(np.sum(1.0 / (crosstable + 0.5), axis=1)).astype(np.float64)
 
                     # Estimate the sigma and mu. Sigma is non-negative.
-                    result = scipy.optimize.minimize(
-                        get_best_sigma,
-                        x0=1e-4,
-                        args=(mu_k, sigma_k, K),
-                        bounds=[(0, np.inf)],
-                        method='TNC',
-                        tol=1e-12,
-                        options={'gtol': 1e-12, 'ftol': 1e-12, 'eps': 1e-12},
-                    )
-                    sigma = result.x[0]
+                    sigma = get_best_sigma(mu_k, sigma_k, K)
                     mu = get_mu(sigma, mu_k, sigma_k)
 
                     # Empirical Bayes follows equation 7.

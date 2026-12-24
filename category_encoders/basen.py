@@ -156,15 +156,11 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         self.base = base
 
     def _fit(self, X, y=None, **kwargs):
-        if (
-            isinstance(self.base, bool)
-            or not isinstance(self.base, (int, np.integer))
-            or self.base < 1
-        ):
-            raise ValueError(
-                f"'base' must be a positive integer (got {self.base!r}); "
-                'base=1 is one-hot encoding and base=2 is binary encoding.'
-            )
+        util.validate_positive_int(
+            self.base,
+            "'base'",
+            message_suffix='base=1 is one-hot encoding and base=2 is binary encoding.',
+        )
         # train an ordinal pre-encoder
         self.ordinal_encoder = OrdinalEncoder(
             verbose=self.verbose, cols=self.cols, handle_unknown='value', handle_missing='value'
@@ -308,22 +304,7 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         dummies : DataFrame
 
         """
-        X = X_in.copy(deep=True)
-
-        cols = X.columns.tolist()
-
-        for switch in self.mapping:
-            col = switch.get('col')
-            mod = switch.get('mapping')
-
-            base_df = mod.reindex(X[col])
-            base_df = base_df.set_index(X.index)
-            X = pd.concat([base_df, X], axis=1)
-
-            old_column_index = cols.index(col)
-            cols[old_column_index : old_column_index + 1] = mod.columns
-
-        return X.reindex(columns=cols)
+        return util.expand_encoded_columns(X_in, self.mapping)
 
     def basen_to_integer(self, X: pd.DataFrame, cols, base):
         """

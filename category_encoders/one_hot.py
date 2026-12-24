@@ -232,6 +232,10 @@ class OneHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
 
             base_matrix = np.eye(N=len(index), M=len(new_columns), dtype=int)
             base_df = pd.DataFrame(data=base_matrix, columns=new_columns, index=index)
+            if not new_columns:
+                # An all-missing column may have no dummies to fill with sentinel values.
+                mapping.append({'col': col, 'mapping': base_df})
+                continue
 
             if self.handle_unknown == 'value':
                 base_df = util.append_sentinel_row(base_df, util.UNKNOWN_SENTINEL, 0)
@@ -293,6 +297,13 @@ class OneHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             )
 
         X = self.reverse_dummies(X, self.mapping)
+        # Columns without any dummies have no output position to decode from.
+        # Restore them in input order after the other dummy blocks are collapsed.
+        empty = {m['col'] for m in self.mapping if m['mapping'].columns.empty}
+        if empty:
+            for position, col in enumerate(self.feature_names_in_):
+                if col in empty:
+                    X.insert(position, col, util.MISSING_SENTINEL)
 
         if X.shape[1] != self._dim:
             raise ValueError(f'Unexpected input dimension {X.shape[1]}, expected {self._dim}')
@@ -347,12 +358,14 @@ class OneHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         for col in X_in.columns:
             if col in mapping_by_col:
                 mod = mapping_by_col[col]
+                if mod.columns.empty:
+                    continue
                 base_df = mod.reindex(X_in[col].fillna(util.MISSING_SENTINEL))
                 blocks.append(base_df.set_index(X_in.index))
             else:
                 blocks.append(X_in[[col]])
 
-        X = pd.concat(blocks, axis=1)
+        X = pd.concat(blocks, axis=1) if blocks else pd.DataFrame(index=X_in.index)
         if X.columns.has_duplicates:
             # A dummy column name collided with another output column;
             # the final reindex this replaces raised the same error.
@@ -384,6 +397,8 @@ class OneHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         for switch in mapping:
             col = switch.get('col')
             mod = switch.get('mapping')
+            if mod.columns.empty:
+                continue
             insert_at = out_cols.index(mod.columns[0])
 
             X.insert(insert_at, col, 0)
