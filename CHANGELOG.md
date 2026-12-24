@@ -7,6 +7,17 @@ Unreleased
   joining to the fitted ``('a|b', 'c')``). Such collisions now raise a
   ``ValueError``.
 
+* Fix: ``TargetEncoder`` now computes the global and per-group means of
+  low-precision floating-point targets in double precision. Intermediate
+  sums could lose small values or overflow even when the means were finite.
+* Fix: ``RankHotEncoder`` with ``handle_missing="return_nan"`` or ``"ignore"``
+  now drops a column that was entirely missing at fit time instead of returning
+  its internal ordinal codes, and ``inverse_transform`` restores it instead of
+  raising.
+* Fix: ``HashingEncoder`` hashes list-like cells (lists, numpy arrays) again
+  instead of raising ``ValueError``. The missing-value check added for #653
+  called ``pd.isna`` on every cell, which returns an array for list-like
+  values; it now only applies to scalars.
 * Fix: ``NestedCVWrapper`` now checks DataFrame columns against the full fit
   as it does for NumPy output. With ``drop_invariant=True``, different folds
   could silently introduce NaNs or leave training and prediction with
@@ -68,6 +79,10 @@ Unreleased
 * Fix: ``MEstimateEncoder`` now widens low-precision floating targets and
   integer targets at risk of overflow before summing. Overflow could produce
   infinite encodings or reverse the sign of a category estimate.
+
+* Fix: ``NestedCVWrapper`` now rejects splits that use a held-out row for
+  training in the same fold. Such splits could leak the row's target into
+  its out-of-fold encoding even when every row was held out exactly once.
 
 * Fix: ``BaseEncoder`` ``min_group_size`` lumping now handles nullable numeric
   dtypes (``Int64``, ``UInt64``, ``Float64``) containing ``pd.NA``. Previously
