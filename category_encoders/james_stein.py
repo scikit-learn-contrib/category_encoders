@@ -392,6 +392,7 @@ class JamesSteinEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         mapping = {}
 
         # Calculate global statistics
+        y = util.prepare_target_for_sum(y)
         global_sum = y.sum()
         global_count = y.count()
 
@@ -416,6 +417,9 @@ class JamesSteinEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
 
             # Calculate sum and count of the target for each unique value in the feature col
             stats = y.groupby(X[col]).agg(['sum', 'count'])  # Count of x_{i,+} and x_i
+
+            if y.dtype == object:
+                stats['sum'] = stats['sum'].astype(float)
 
             # Create 2x2 contingency table
             crosstable = pd.DataFrame()
