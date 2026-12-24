@@ -6,6 +6,7 @@ import category_encoders as encoders
 import numpy as np
 import pandas as pd
 from category_encoders.wrapper import NestedCVWrapper, PolynomialWrapper
+from sklearn.base import clone
 from sklearn.model_selection import GroupKFold, KFold, StratifiedKFold
 
 import tests.helpers as th
@@ -87,6 +88,40 @@ class TestMultiClassWrapper(TestCase):
 
         pd.testing.assert_frame_equal(result, result2)
 
+    def test_encoders_that_rename_columns(self):
+        """Encoders whose output columns are not named like the input columns work too."""
+        x = pd.DataFrame(
+            {
+                'size': ['s', 'm', 's', 'l', 'm', 'l', 's', 'm'],
+                'price': [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+                'color': ['r', 'r', 'g', 'g', 'r', 'g', 'g', 'r'],
+            }
+        )
+        y = pd.Series(['a', 'b', 'c', 'a', 'b', 'c', 'c', 'a'])
+        for encoder, columns in [
+            (
+                encoders.SummaryEncoder(cols=['size', 'color'], quantiles=[0.25, 0.75]),
+                ['size_25', 'size_75', 'color_25', 'color_75'],
+            ),
+            (
+                encoders.TargetEncoder(cols=['color'], composite_cols=[('size', 'color')]),
+                ['size|color'],
+            ),
+        ]:
+            with self.subTest(encoder=type(encoder).__name__):
+                wrapper = PolynomialWrapper(encoder)
+                result = wrapper.fit_transform(x, y)
+
+                expected = {'price': x['price']}
+                for label in ['b', 'c']:
+                    binary = clone(encoder).fit(x, (y == label).astype(int)).transform(x)
+                    expected.update({f'{col}_{label}': binary[col] for col in columns})
+                self.assertCountEqual(result.columns, expected)
+                pd.testing.assert_frame_equal(
+                    result, pd.DataFrame(expected)[result.columns], check_dtype=False
+                )
+                pd.testing.assert_frame_equal(wrapper.transform(x.iloc[:3]), result.iloc[:3])
+
     def test_refit_stateless(self):
         """Test that when the encoder is fitted multiple times no old state is carried."""
         x = pd.DataFrame(
@@ -120,6 +155,30 @@ class TestMultiClassWrapper(TestCase):
             {'bee', 'cat', 'duck'},
         )
         self.assertEqual(set(wrapper.feature_encoders.keys()), expected_categories_2)
+
+    def test_numpy_output(self):
+        """An encoder with return_df=False gives the same values as an array."""
+        x = pd.DataFrame(
+            {
+                'color': ['a', 'a', 'b', 'b', 'c', 'c'],
+                'size': [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+                'shape': ['p', 'q', 'p', 'q', 'p', 'q'],
+            }
+        )
+        y = ['bee', 'cat', 'dog', 'dog', 'cat', 'bee']
+        for encoder_class in (encoders.TargetEncoder, encoders.LeaveOneOutEncoder):
+            with self.subTest(encoder=encoder_class.__name__):
+                expected = PolynomialWrapper(encoder_class(cols=['color', 'shape']))
+                wrapper = PolynomialWrapper(encoder_class(cols=['color', 'shape'], return_df=False))
+
+                result = wrapper.fit_transform(x, y)
+                self.assertIsInstance(result, np.ndarray)
+                np.testing.assert_array_equal(result, expected.fit_transform(x, y).to_numpy())
+
+                result = wrapper.transform(x)
+                self.assertIsInstance(result, np.ndarray)
+                np.testing.assert_array_equal(result, expected.transform(x).to_numpy())
+                self.assertFalse(wrapper.feature_encoder.return_df)
 
 
 class TestNestedCVWrapper(TestCase):
