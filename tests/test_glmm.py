@@ -95,6 +95,20 @@ class TestGLMMEncoder(TestCase):
         self.assertTrue((result == 0).all().all())
 
     @unittest.skipUnless(HAS_STATSMODELS, 'GLMMEncoder requires statsmodels')
+    def test_regression_without_differences_between_categories(self):
+        """A column without signal encodes to 0 when its estimated variance is 0."""
+        categories = np.repeat(np.arange(12), np.arange(1, 13) ** 2).astype(str)
+        X = pd.DataFrame({'noise': categories, 'signal': np.resize(['a', 'b', 'c'], 650)})
+        for seed in (8, 24):
+            with self.subTest(seed=seed):
+                y = pd.Series(np.random.RandomState(seed).normal(size=650))
+                result = encoders.GLMMEncoder(cols=['noise']).fit_transform(X, y)
+                np.testing.assert_allclose(result['noise'], 0, atol=1e-3)
+        y += 5 * (X['signal'] == 'a')
+        result = encoders.GLMMEncoder().fit_transform(X, y)
+        self.assertGreater(result['signal'].max(), 3)
+
+    @unittest.skipUnless(HAS_STATSMODELS, 'GLMMEncoder requires statsmodels')
     def test_constant_target_returns_zero_mapping(self):
         """A constant target carries no category signal, so every level encodes to 0."""
         X, _ = _binary_data()
