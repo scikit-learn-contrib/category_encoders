@@ -311,8 +311,8 @@ class NestedCVWrapper(BaseEstimator, TransformerMixin):
         :param fit_params:
         :return: array, shape = [n_samples, n_numeric + N]
                  Transformed values with encoding applied. Rows are returned
-                 in the input's original order. For NumPy output, every fold must
-                 produce the same features in the same order as the full fit.
+                 in the input's original order. Every fold must produce the same
+                 features in the same order as the full fit.
                  Returns multiple arrays if X_test is not None
         """
         X, y = utils.convert_inputs(X, y)
@@ -340,7 +340,7 @@ class NestedCVWrapper(BaseEstimator, TransformerMixin):
 
         # Get out-of-fold encoding for the training data
         folds = []
-        array_columns = []
+        fold_columns = []
         # order[i] = concat position holding X's row i. cv.split() yields positional indices,
         # so with a shuffling splitter the concatenated folds arrive out of input order
         order = np.empty(len(X), dtype=int)
@@ -353,25 +353,25 @@ class NestedCVWrapper(BaseEstimator, TransformerMixin):
             order[np.asarray(oof_idx)] = np.arange(row_cursor, row_cursor + len(oof_idx))
             row_cursor += len(fold_out)
             folds.append(fold_out)
-            if isinstance(fold_out, np.ndarray) and hasattr(
-                feature_encoder, 'get_feature_names_out'
-            ):
-                array_columns.append(pd.Index(feature_encoder.get_feature_names_out()))
+            if hasattr(feature_encoder, 'get_feature_names_out'):
+                fold_columns.append(pd.Index(feature_encoder.get_feature_names_out()))
 
         # Train the encoder on all the training data for testing data
         self.feature_encoder = copy.deepcopy(self.feature_encoder)
         self.feature_encoder.fit(X, y)
 
+        # With drop_invariant, equally wide folds can keep different features.
+        # pandas would silently fill the missing columns with NaN on concatenation.
+        if fold_columns:
+            columns = pd.Index(self.feature_encoder.get_feature_names_out())
+            if any(not cols.equals(columns) for cols in fold_columns):
+                raise ValueError(
+                    'NestedCVWrapper requires the same features in every fold and the full fit. '
+                    'If using drop_invariant=True, try setting it to False.'
+                )
+
         # Restore input order by position, even when index labels repeat.
         if folds and isinstance(folds[0], np.ndarray):
-            # Arrays lack column labels. With drop_invariant, equally wide folds
-            # can still represent different features.
-            if array_columns:
-                columns = pd.Index(self.feature_encoder.get_feature_names_out())
-                if any(not cols.equals(columns) for cols in array_columns):
-                    raise ValueError(
-                        'NumPy output requires the same features in every fold and the full fit.'
-                    )
             out_of_fold = np.concatenate(folds, axis=0)[order]
         else:
             out_of_fold = pd.concat(folds).iloc[order] if folds else pd.DataFrame()
