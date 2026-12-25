@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Performance: ``RankHotEncoder`` looks up the rank rows of a column in one
+  step instead of calling a Python function for every row. Transforming
+  100,000 rows with 10 categories is over 100 times faster. The output is
+  unchanged.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact

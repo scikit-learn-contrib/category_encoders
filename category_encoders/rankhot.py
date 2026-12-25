@@ -198,47 +198,31 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
 
             unknow_elements = encode_feature_series[encode_feature_series == util.UNKNOWN_SENTINEL]
 
-            encoding_dict = {
-                i: list(row.values()) for i, row in mod.to_dict(orient='index').items()
-            }
-            zero_value = [0] * len(encoding_dict)
-            if self.handle_unknown == 'value':
-                default_value = zero_value
-            elif self.handle_unknown == 'return_nan':
-                default_value = [np.nan] * len(encoding_dict)
+            missing = encode_feature_series.isna() | (
+                encode_feature_series == util.MISSING_SENTINEL
+            )
+            nan_rows = pd.Series(False, index=X.index)
+            if self.handle_unknown == 'return_nan':
+                nan_rows |= ~missing & ~encode_feature_series.isin(mod.index)
             elif self.handle_unknown == 'error':
                 if not unknow_elements.empty:
                     unknowns_str = ', '.join([str(x) for x in unknow_elements.unique()])
                     msg = f'Unseen values {unknowns_str} during transform in column {col}.'
                     raise ValueError(msg)
-                default_value = zero_value
-            else:
+            elif self.handle_unknown != 'value':
                 raise ValueError(
                     f"invalid option for 'handle_unknown' parameter: {self.handle_unknown}"
                 )
+            if self.handle_missing == 'return_nan':
+                nan_rows |= missing
+            elif self.handle_missing not in ('value', 'ignore') and missing.any():
+                raise ValueError('Unhandled nan')
 
-            def apply_coding(row: pd.Series):
-                val = row.iloc[0]
-                if pd.isna(val) or val == util.MISSING_SENTINEL:
-                    if self.handle_missing in ('value', 'ignore'):
-                        return zero_value
-                    elif self.handle_missing == 'return_nan':
-                        return [np.nan] * len(zero_value)
-                    else:
-                        raise ValueError('Unhandled nan')
-                return encoding_dict.get(val, default_value)
-
-            if encode_feature_series.empty:
-                # DataFrame.apply cannot infer the output columns without any rows
-                encoded = pd.DataFrame(
-                    {c: pd.Series(dtype=int) for c in mod.columns},
-                    index=encode_feature_series.index,
-                )
-            else:
-                encoded = encode_feature_series.to_frame().apply(
-                    apply_coding, axis=1, result_type='expand'
-                )
-                encoded.columns = mod.columns
+            # codes without a row in the mapping are missing or unknown values
+            encoded = mod.reindex(encode_feature_series, fill_value=0).set_axis(X.index)
+            if nan_rows.any():
+                encoded = encoded.astype(float)
+                encoded[nan_rows.to_numpy()] = np.nan
 
             X = pd.concat([encoded, X], axis=1)
 
