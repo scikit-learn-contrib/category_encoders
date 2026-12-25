@@ -700,6 +700,32 @@ def normalize_missing(values: pd.Series | pd.Index) -> pd.Series | pd.Index:
     return values
 
 
+def map_missing(mapped: pd.Series, missing: pd.Series, mapping: pd.Series) -> pd.Series:
+    """Give missing rows the value that ``mapping`` holds for its missing key, if it has one.
+
+    A datetime, timedelta or period index stores the missing key as NaT. ``Series.map`` does not
+    find it when every row is missing, because there is no other value to infer the dtype from.
+
+    Parameters
+    ----------
+    mapped : pd.Series
+        The column after ``Series.map(mapping)``.
+    missing : pd.Series
+        Boolean mask of the rows that were missing before mapping.
+    mapping : pd.Series
+        The fitted mapping, indexed by category.
+
+    Returns
+    -------
+    pd.Series
+        ``mapped`` with the missing rows filled in.
+    """
+    if not missing.any():
+        return mapped
+    missing_value = mapping[mapping.index.isna()]
+    return mapped.mask(missing, missing_value.iloc[0]) if len(missing_value) else mapped
+
+
 def append_sentinel_row(data: pd.Series | pd.DataFrame, key, value) -> pd.Series | pd.DataFrame:
     """Enlarge a code-indexed mapping with one sentinel row, without lossy index promotion.
 
