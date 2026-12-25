@@ -1,6 +1,12 @@
 Unreleased
 ==========
 
+* Fix: missing datetime, timedelta and period values are no longer encoded as an
+  unknown category when every value in the transformed batch is missing, for
+  example when a single row is scored. ``CountEncoder``, ``OrdinalEncoder`` and
+  the encoders that use it returned a different encoding than for the same row in
+  a larger batch, and ``handle_unknown='error'`` raised.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact
