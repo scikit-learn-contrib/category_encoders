@@ -177,7 +177,8 @@ class CountEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                 unknown = unknown | (missing & X[col].isna())
 
             if isinstance(self._handle_unknown[col], (int, np.integer)):
-                X[col] = X[col].fillna(self._handle_unknown[col])
+                if unknown.any():
+                    X[col] = X[col].mask(unknown, self._handle_unknown[col])
 
             elif self._handle_unknown[col] == 'value' and unknown.any():
                 X[col] = X[col].mask(unknown, 0)
