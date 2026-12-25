@@ -218,9 +218,11 @@ class CountEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
     def combine_min_categories(self, X):
         """Combine small categories into a single category."""
         for col, mapper in self.mapping.items():
-            if self._normalize[col] and isinstance(self._min_group_size[col], int):
+            if self._normalize[col] and isinstance(self._min_group_size[col], (int, np.integer)):
                 self._min_group_size[col] = self._min_group_size[col] / X.shape[0]
-            elif not self._normalize[col] and isinstance(self._min_group_size[col], float):
+            elif not self._normalize[col] and isinstance(
+                self._min_group_size[col], (float, np.floating)
+            ):
                 self._min_group_size[col] = self._min_group_size[col] * X.shape[0]
 
             self.mapping[col], lumping_map = util.build_min_group_map(

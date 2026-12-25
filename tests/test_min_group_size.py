@@ -247,6 +247,15 @@ class TestMinGroupSizeBase(TestCase):
 
         self.assertEqual({'B', 'C', 'D'}, set(enc.min_group_lumping_['cat']))
 
+    def test_numpy_float_threshold_is_a_fraction_of_rows(self):
+        """Every NumPy float width sets a fraction, not only the ones that subclass float."""
+        expected = encoders.TargetEncoder(min_group_size=0.25).fit(X_LUMP, Y_LUMP)
+        self.assertNotEqual(expected.min_group_lumping_, {})
+        for dtype in (np.float16, np.float32, np.float64):
+            with self.subTest(dtype=dtype.__name__):
+                enc = encoders.TargetEncoder(min_group_size=dtype(0.25)).fit(X_LUMP, Y_LUMP)
+                self.assertEqual(enc.min_group_lumping_, expected.min_group_lumping_)
+
     def test_parameters_survive_clone(self):
         """The new parameters round-trip through get_params / clone."""
         enc = encoders.TargetEncoder(min_group_size=4, min_group_name='dave')

@@ -320,7 +320,7 @@ class NestedCVWrapper(BaseEstimator, TransformerMixin):
         """
         X, y = utils.convert_inputs(X, y)
 
-        if isinstance(self.cv, int):
+        if isinstance(self.cv, (int, np.integer)):
             # StratifiedKFold only splits class labels, so a continuous target gets KFold
             splitter = StratifiedKFold if type_of_target(y) in ('binary', 'multiclass') else KFold
             cv = splitter(n_splits=self.cv, shuffle=self.shuffle, random_state=self.random_state)
