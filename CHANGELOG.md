@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: ``CatBoostEncoder`` and ``LeaveOneOutEncoder`` no longer raise ``TypeError``
+  on pandas 3 when none of the categories in a nullable integer or boolean column
+  were seen in ``fit``, for example when predicting a single row with a new ID. The
+  encoded columns are now always ``float64``, as in the other target encoders.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact

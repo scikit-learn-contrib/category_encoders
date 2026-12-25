@@ -339,3 +339,13 @@ class TestCategoricalMissingValues(TestCase):
                     unknown = 4.0 if policy == 'value' else np.nan
                     expected = pd.DataFrame({'x': [unknown, 2.0, 4.0]})
                     pd.testing.assert_frame_equal(encoder.transform(query), expected)
+
+    def test_nullable_column_with_only_unseen_categories(self):
+        """Encode a nullable column in which every category is new as floats."""
+        for dtype in ('Int64', 'boolean', 'Float64'):
+            for policy, expected in (('value', 1 / 3), ('return_nan', np.nan)):
+                with self.subTest(dtype=dtype, policy=policy):
+                    encoder = encoders.LeaveOneOutEncoder(cols=['x'], handle_unknown=policy)
+                    encoder.fit(pd.DataFrame({'x': pd.array([1, 1, 1], dtype=dtype)}), [1, 0, 0])
+                    actual = encoder.transform(pd.DataFrame({'x': pd.array([0], dtype=dtype)}))
+                    pd.testing.assert_frame_equal(actual, pd.DataFrame({'x': [expected]}))
