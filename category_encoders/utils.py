@@ -1408,7 +1408,14 @@ class BaseEncoder(BaseEstimator):
     def _apply_min_group_lumping(self, X: pd.DataFrame) -> None:
         """Fold the labels of `X` into their lumped groups, in place."""
         for col, lumping_map in self.min_group_lumping_.items():
-            X[col] = self._lump_column(X[col], lumping_map)
+            dtype = X[col].dtype
+            lumped = self._lump_column(X[col], lumping_map)
+            if is_category(dtype) and dtype.ordered:
+                # Keep the declared order, with the leftovers group in place of its lowest level.
+                levels = [lumping_map.get(level, level) for level in dtype.categories]
+                levels = dict.fromkeys([*levels, *lumping_map.values()])
+                lumped = lumped.astype(CategoricalDtype(list(levels), ordered=True))
+            X[col] = lumped
 
     def _lump_column(self, values: pd.Series, lumping_map: dict | None) -> pd.Series:
         """Normalize missing labels and apply any rare-category mapping without rounding IDs."""

@@ -207,6 +207,39 @@ class TestMinGroupSizeBase(TestCase):
                 self.assertEqual({'C': 'C_D', 'D': 'C_D'}, enc.min_group_lumping_['cat'])
                 self.assertEqual(out.loc[2, 'cat'], out.loc[3, 'cat'])
 
+    def test_ordered_categorical_keeps_its_order(self):
+        """Merging rare bins gives the same result as merging them by hand."""
+        ages = pd.Series([43, 47, 25, 28, 34, 38, 71, 85])
+        X = pd.DataFrame({'age': pd.cut(ages, [20, 30, 40, 50, 80, 90])})
+        labels = ['40s', '40s', '20s', '20s', '30s', '30s', '50+', '50+']
+        X_manual = pd.DataFrame({'age': pd.Categorical(labels, ordered=True)})
+
+        for name in ('OrdinalEncoder', 'RankHotEncoder', 'GrayEncoder', 'PolynomialEncoder'):
+            with self.subTest(encoder_name=name):
+                encoder = getattr(encoders, name)
+                out = encoder(min_group_size=2).fit_transform(X)
+                pd.testing.assert_frame_equal(encoder().fit_transform(X_manual), out)
+
+    def test_leftovers_take_the_place_of_their_lowest_level(self):
+        """Rare low levels of an ordered Categorical are coded before the retained levels."""
+        levels = ['never', 'rarely', 'sometimes', 'often']
+        answers = ['often', 'often', 'sometimes', 'sometimes', 'rarely', 'never']
+        X = pd.DataFrame({'answer': pd.Categorical(answers, categories=levels, ordered=True)})
+
+        out = encoders.OrdinalEncoder(min_group_size=2).fit_transform(X)
+
+        self.assertEqual([3, 3, 2, 2, 1, 1], out['answer'].tolist())
+
+    def test_missing_values_join_leftovers_without_a_rare_level(self):
+        """Missing values are folded in when the transform data declares no rare level."""
+        X = pd.DataFrame({'cat': pd.Categorical(['a', 'a', 'b', 'b', 'c', None], ordered=True)})
+        dtype = pd.CategoricalDtype(['a', 'b'], ordered=True)
+        X_new = pd.DataFrame({'cat': pd.Series(['b', None], dtype=dtype)})
+
+        enc = encoders.OrdinalEncoder(min_group_size=2).fit(X)
+
+        self.assertEqual([2, 3], enc.transform(X_new)['cat'].tolist())
+
     def test_off_by_default_matches_plain_output(self):
         """Default and explicitly-None parameters produce identical output."""
         X = th.create_dataset(n_rows=100)

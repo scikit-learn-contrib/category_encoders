@@ -1,6 +1,12 @@
 Unreleased
 ==========
 
+* Fix: ``min_group_size`` keeps the declared order of an ordered pandas
+  ``Categorical``, such as the result of ``pd.cut``. The leftovers group takes
+  the place of its lowest level. Before, the levels were ordered by first
+  appearance or by label, and ``RankHotEncoder`` and ``GrayEncoder`` raised
+  ``TypeError`` for bins.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact
