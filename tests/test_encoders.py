@@ -458,6 +458,21 @@ class TestEncoders(TestCase):
                 transformed = enc.transform(X)
                 th.verify_numeric(transformed)
                 self.assertEqual(len(transformed), 4)
+
+    def test_numeric_targets_with_object_dtype(self):
+        """Numbers stored as objects are encoded like the same numbers in a float array."""
+        X = pd.DataFrame({'feature': ['A', 'A', 'B', 'B']})
+        y = np.array([10.5, 20.5, 100.0, 300.0])
+
+        for encoder_name in encoders.__all__:
+            if encoder_name in ('WOEEncoder', 'CountTargetEncoder'):
+                continue  # these only support class labels
+            with self.subTest(encoder_name=encoder_name):
+                encoder = getattr(encoders, encoder_name)
+                expected = encoder().fit_transform(X, y)
+                result = encoder().fit_transform(X, y.astype(object))
+                pd.testing.assert_frame_equal(expected, result)
+
     def test_categorical_targets(self):
         """Test encoders with targets of type pd.Categorical or string."""
         X = pd.DataFrame({'feature': ['A', 'B', 'A', 'C']})
