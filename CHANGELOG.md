@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: ``OrdinalEncoder`` applies ``handle_missing`` to missing values that a
+  supplied ``mapping`` has no entry for. They were handled as unknown
+  categories before, so the default code changes from -1 to -2, as documented.
+  A category that the mapping codes as -2 is no longer treated as missing.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact
