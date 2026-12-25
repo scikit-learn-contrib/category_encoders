@@ -288,13 +288,17 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             for switch in mapping:
                 column = switch.get('col')
                 col_mapping = switch['mapping']
+                missing = X[column].isna()
                 raw_values = X[column] if callable(handle_unknown) else None
                 X[column] = OrdinalEncoder._map_column(X[column], col_mapping)
+                # A supplied mapping may have no entry for missing values.
+                # They are not unknown categories, so give them the missing code.
+                X[column] = X[column].mask(missing & X[column].isna(), util.MISSING_SENTINEL)
                 X[column] = OrdinalEncoder._apply_unknown_policy(
                     X[column], column, handle_unknown, raw_values, col_mapping
                 )
                 X[column] = OrdinalEncoder._apply_missing_policy(
-                    X[column], handle_missing, column, col_mapping
+                    X[column], missing, handle_missing, column, col_mapping
                 )
         else:
             mapping_out = []
@@ -363,22 +367,25 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
     @staticmethod
     def _apply_missing_policy(
         values: pd.Series,
+        missing: pd.Series,
         handle_missing: str | float | Callable,
         column: str,
         col_mapping: pd.Series,
     ) -> pd.Series:
         """Map the missing sentinel to NaN, or to a scalar/callable result, per handle_missing."""
+        # A supplied mapping can use the same code for a category, so check the input as well.
+        missing = missing & (values == util.MISSING_SENTINEL)
         if handle_missing == 'return_nan':
             return_nan_series = pd.Series(data=[np.nan], index=[util.MISSING_SENTINEL])
-            return values.map(return_nan_series).where(values == util.MISSING_SENTINEL, values)
+            return values.map(return_nan_series).where(missing, values)
         if callable(handle_missing):
             missing_value = util.evaluate_handle_callable(
                 handle_missing, np.nan, col_mapping, 'handle_missing'
             )
-            return values.mask(values == util.MISSING_SENTINEL, missing_value)
+            return values.mask(missing, missing_value)
         if isinstance(handle_missing, util.NUMERIC_SCALARS):
             util.validate_scalar_handle_value(handle_missing, col_mapping, 'handle_missing', column)
-            return values.mask(values == util.MISSING_SENTINEL, handle_missing)
+            return values.mask(missing, handle_missing)
         return values
 
     @staticmethod
