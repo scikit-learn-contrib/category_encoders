@@ -671,6 +671,19 @@ def raise_if_unknown_categories(
             raise ValueError(UNKNOWN_CATEGORY_MESSAGE.format(column=col))
 
 
+def sort_labels(labels: pd.Series) -> pd.Series:
+    """Sort category labels, with missing labels last.
+
+    Strings can't be compared with other labels, so a column that mixes them
+    is sorted with the strings after the other labels.
+    """
+    try:
+        return labels.sort_values()
+    except TypeError:
+        last = labels.map(lambda label: isinstance(label, str)) | labels.isna()
+        return pd.concat([labels[~last].sort_values(), labels[last].sort_values()])
+
+
 def normalize_missing(values: pd.Series | pd.Index) -> pd.Series | pd.Index:
     """Canonicalize the missing representations (NaN, None, pd.NA) of ``values`` to NaN.
 

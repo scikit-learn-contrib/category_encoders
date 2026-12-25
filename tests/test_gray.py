@@ -43,6 +43,18 @@ class TestGrayEncoder(TestCase):
         )
         pd.testing.assert_frame_equal(out, expected)
 
+    def test_gray_sorting_mixed_labels(self):
+        """Strings are sorted after the other labels, which they can't be compared with."""
+        X = pd.DataFrame({'id': ['b', 10, 'a', 2, np.nan]})
+        enc = encoders.GrayEncoder()
+        out = enc.fit_transform(X)
+        # consecutive codes in the order 2, 10, 'a', 'b'
+        self.assertEqual(
+            out.iloc[[3, 1, 2, 0]].to_numpy().tolist(),
+            [[0, 0, 1], [0, 1, 1], [0, 1, 0], [1, 1, 0]],
+        )
+        pd.testing.assert_frame_equal(enc.inverse_transform(out), X)
+
     def test_inverse_transform_round_trip(self):
         """inverse_transform should recover the original categories.
 

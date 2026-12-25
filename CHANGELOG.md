@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``GrayEncoder`` and ``RankHotEncoder`` accept columns that mix strings
+  with other labels, such as ``[10, 'a']``, like the other encoders. They sort
+  the labels and raised a ``TypeError``. Strings now come last.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact
