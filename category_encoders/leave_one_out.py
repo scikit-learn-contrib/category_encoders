@@ -213,6 +213,10 @@ class LeaveOneOutEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
                     X[col].map(colmap['count'][level_notunique]).notna(), self._mean
                 )
 
+            # On pandas 3, a nullable column keeps its dtype if no category is known, and
+            # an integer or boolean column can't hold the mean
+            X[col] = X[col].to_numpy(dtype=float, na_value=np.nan, copy=True)
+
             if self.handle_unknown == 'value':
                 X.loc[is_unknown_value, col] = self._mean
             elif self.handle_unknown == 'return_nan':

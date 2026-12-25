@@ -162,6 +162,19 @@ def test_cat_boost_nullable_integer_missing_at_transform():
     np.testing.assert_allclose(encoded[1:], [prior, prior])
 
 
+@pytest.mark.parametrize('dtype', ['Int64', 'boolean', 'Float64'])
+@pytest.mark.parametrize('handle_unknown', ['value', 'return_nan'])
+def test_cat_boost_nullable_column_with_only_unseen_categories(dtype, handle_unknown):
+    """A nullable column in which every category is new is encoded as floats."""
+    encoder = encoders.CatBoostEncoder(cols=['col'], handle_unknown=handle_unknown)
+    encoder.fit(pd.DataFrame({'col': pd.array([1, 1, 1], dtype=dtype)}), [1, 0, 0])
+
+    result = encoder.transform(pd.DataFrame({'col': pd.array([0], dtype=dtype)}))
+
+    expected = 1 / 3 if handle_unknown == 'value' else np.nan
+    pd.testing.assert_frame_equal(result, pd.DataFrame({'col': [expected]}))
+
+
 @pytest.mark.parametrize('handle_missing', ['value', 'return_nan'])
 def test_cat_boost_none_uses_the_fitted_missing_category(handle_missing):
     """None in an object column is the missing category that was learned from NaN."""
