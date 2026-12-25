@@ -1391,7 +1391,7 @@ class BaseEncoder(BaseEstimator):
 
         # int is an absolute group size, a float a fraction of the number of rows
         threshold = self.min_group_size
-        if isinstance(threshold, float):
+        if isinstance(threshold, (float, np.floating)):
             threshold = threshold * len(X)
 
         lumping = {}

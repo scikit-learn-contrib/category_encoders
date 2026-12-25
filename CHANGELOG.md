@@ -1,6 +1,12 @@
 Unreleased
 ==========
 
+* Fix: ``min_group_size`` accepts NumPy numbers, such as those ``GridSearchCV``
+  draws from an array. ``CountEncoder`` with ``normalize=True`` compared a NumPy
+  integer with frequencies, so it grouped nothing, and all encoders with
+  ``min_group_size`` read a ``float32`` fraction as a number of rows.
+  ``NestedCVWrapper`` accepts a NumPy integer for ``cv``.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact
