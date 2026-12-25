@@ -1,6 +1,9 @@
 Unreleased
 ==========
 
+* Fix: ``PolynomialWrapper`` now appends ``#`` to class-suffixed names that collide
+  with passthrough columns or other encoded features.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact
