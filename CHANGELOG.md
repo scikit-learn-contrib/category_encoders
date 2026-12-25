@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: ``CountEncoder`` with an integer ``handle_unknown`` and
+  ``handle_missing="return_nan"`` keeps missing values as NaN. They were
+  filled with the integer, as if they were unknown labels. Unknown labels
+  still get the integer.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact
