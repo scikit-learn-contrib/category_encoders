@@ -167,11 +167,7 @@ class CatBoostEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
             util.validate_numeric_param(self.sigma, 'sigma')
         X = X.copy(deep=True)
         y = util.prepare_target_for_sum(y)
-        if y.dtype.kind in 'iuO' and len(y):
-            # Series.mean can round before summing, even for object arrays.
-            self._mean = y.sum() / len(y)
-        else:
-            self._mean = y.mean()
+        self._mean = util.prepared_target_mean(y)
         self.mapping = {col: util.fit_category_target_map(X[col], y) for col in self.cols}
         if y.dtype == object:
             for colmap in self.mapping.values():

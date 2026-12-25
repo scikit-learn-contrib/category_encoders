@@ -762,6 +762,14 @@ def prepare_target_for_sum(y: pd.Series) -> pd.Series:
     return y
 
 
+def prepared_target_mean(y: pd.Series) -> float:
+    """Compute the prior after widening the target with prepare_target_for_sum."""
+    if y.dtype.kind in 'iuO' and len(y):
+        # Series.mean can round before summing, even for object arrays.
+        return y.sum() / len(y)
+    return y.mean()
+
+
 def fit_category_target_map(series: pd.Series, y: pd.Series) -> pd.DataFrame:
     """Build the per-category ``sum``/``count`` target statistics of one column.
 

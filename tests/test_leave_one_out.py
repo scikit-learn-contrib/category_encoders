@@ -12,6 +12,19 @@ import tests.helpers as th
 class TestLeaveOneOutEncoder(TestCase):
     """Unit tests for the LeaveOneOutEncoder."""
 
+    def test_large_integer_target_prior(self):
+        """Compute the fallback mean without rounding individual integer targets."""
+        X = pd.DataFrame({'x': ['a', 'a', 'b']})
+        query = pd.DataFrame({'x': ['a', 'b', 'unseen']})
+        for magnitude in (2**54, 2**62):
+            with self.subTest(magnitude=magnitude):
+                y = pd.Series([magnitude + 1, -magnitude, 0], dtype='int64')
+                encoder = encoders.LeaveOneOutEncoder(cols=['x']).fit(X, y)
+
+                # The repeated category uses its own mean, the others use the prior.
+                actual = encoder.transform(query)['x'].to_numpy(dtype=float)
+                np.testing.assert_allclose(actual, [0.5, 1 / 3, 1 / 3])
+
     def test_leave_one_out(self):
         """Test basic functionality on a diverse dataset."""
         np_X = th.create_array(n_rows=100)

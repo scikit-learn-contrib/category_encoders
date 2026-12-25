@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``LeaveOneOutEncoder`` now sums integer targets before converting
+  to floating point for the global mean. Rounding individual targets above
+  2**53 could give singleton and unseen categories an incorrect fallback.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact

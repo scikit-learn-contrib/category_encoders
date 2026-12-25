@@ -172,7 +172,7 @@ class LeaveOneOutEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         if cols is None:
             cols = X.columns
 
-        self._mean = y.mean()
+        self._mean = util.prepared_target_mean(y)
 
         return {col: util.fit_category_target_map(X[col], y) for col in cols}
 
