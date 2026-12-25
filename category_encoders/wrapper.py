@@ -21,8 +21,9 @@ class PolynomialWrapper(BaseEstimator, TransformerMixin):
     The label is first encoded into n-1 binary columns. Subsequently, the inner supervised encoder
     is executed for each binarized label.
 
-    The names of the encoded features are suffixed with underscore and the corresponding class name
-    (edge scenarios like 'dog'+'cat_frog' vs. 'dog_cat'+'frog' are not currently handled).
+    Encoded feature names end with an underscore and the corresponding class name.
+    If a name matches a passthrough column or an earlier encoded feature, the wrapper
+    appends '#' until the name is unique.
 
     The implementation is experimental and the API may change in the future.
     The order of the returned features may change in the future.
@@ -126,6 +127,7 @@ class PolynomialWrapper(BaseEstimator, TransformerMixin):
         encoded = None
         passthrough = []
         all_new_features = pd.DataFrame()
+        used_names = set()
 
         # transform the features
         if y is not None:
@@ -148,8 +150,10 @@ class PolynomialWrapper(BaseEstimator, TransformerMixin):
             ]
 
             # decorate the encoded features with the label class suffix
+            used_names.update(passthrough)
             new_features.columns = [
-                str(column) + '_' + class_name for column in new_features.columns
+                utils.get_unique_column_name(f'{column}_{class_name}', used_names)
+                for column in new_features.columns
             ]
 
             all_new_features = pd.concat((all_new_features, new_features), axis=1)
