@@ -243,6 +243,22 @@ def test_cat_boost_sums_large_integer_targets_before_rounding(magnitude):
     np.testing.assert_allclose(result['col'], [5 / 12, 5 / 12, 1 / 12, 1 / 12])
 
 
+@pytest.mark.parametrize('dtype', ['int64', 'Int64'])
+@pytest.mark.parametrize('magnitude', [2**54, 2**62])
+def test_cat_boost_preserves_integer_running_sums(dtype, magnitude):
+    """A small residual must survive cancellation, even if the prefix exceeds int64."""
+    X = pd.DataFrame({'col': ['a', None, 'a', 'a', 'a', 'a']}, index=[8, 3, 8, 3, 8, 3])
+    targets = [magnitude + 1, -1, magnitude, -magnitude, -magnitude, 0]
+    y = pd.Series(targets, dtype=dtype, index=X.index)
+
+    result = encoders.CatBoostEncoder(cols=['col']).fit_transform(X, y)
+
+    # The prior is zero. The four preceding targets for 'a' sum to one.
+    expected = [0, 0, (magnitude + 1) / 2, (2 * magnitude + 1) / 3, (magnitude + 1) / 4, 1 / 5]
+    assert result.index.equals(X.index)
+    np.testing.assert_allclose(result['col'], expected)
+
+
 def test_cat_boost_preserves_prefix_before_large_target():
     """A large current target must not erase earlier targets in the same group."""
     X = pd.DataFrame({'col': ['a', 'b', 'a', 'b']})
