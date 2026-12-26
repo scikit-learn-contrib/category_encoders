@@ -1,6 +1,12 @@
 Unreleased
 ==========
 
+* Fix: ``SummaryEncoder.transform`` preserves extra DataFrame columns after
+  fitted features instead of silently dropping them (#367). Extra columns
+  conflicting with a fitted quantile feature now raise a clear error instead
+  of duplicating output column labels. Non-default scikit-learn output modes
+  have a fixed schema and raise rather than silently discarding extra columns.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact

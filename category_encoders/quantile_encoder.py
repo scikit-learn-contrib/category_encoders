@@ -9,6 +9,7 @@ from typing import Sequence
 
 import numpy as np
 import pandas as pd
+from sklearn import config_context, get_config
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.exceptions import NotFittedError
 
@@ -484,15 +485,39 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
         if columns is not None:
             X = self.encoder_list[0]._restore_fitted_dtypes(X)
 
+        fitted_inputs = set(self.feature_names_in_)
+        fitted_outputs = set(self.get_feature_names_out())
+        extra = [col for col in X.columns if col not in fitted_inputs]
+        collisions = [col for col in extra if col in fitted_outputs]
+        if collisions:
+            raise ValueError(
+                f'Extra passthrough columns conflict with fitted quantile features: {collisions}'
+            )
+        if extra and (
+            getattr(self, '_sklearn_output_config', {}).get(
+                'transform', get_config()['transform_output']
+            )
+            != 'default'
+        ):
+            raise ValueError(
+                'Extra passthrough columns need default output; '
+                "use set_output(transform='default') or remove them."
+            )
+
         blocks = []
         for encoder, names in zip(self.encoder_list, self._quantile_names, strict=True):
             # Select the fitted columns before renaming, not by comparing labels with X.
-            encoded = encoder.transform(X)
+            # Wrapping here can enforce a fitted-width output before the
+            # outer encoder has assembled its passthrough columns.
+            with config_context(transform_output='default'):
+                encoded = encoder.transform(X)
             blocks.append(encoded[list(names)].rename(columns=names))
         # Let the encoders validate missing inputs before dropping source columns.
         transformed_df = pd.concat([X.drop(columns=self.cols), *blocks], axis=1)
         feature_order = [c for c in self.get_feature_names_out() if c in transformed_df]
-        transformed_df = transformed_df[feature_order]
+        # As with the BaseEncoder superset contract, keep new passthrough columns
+        # after fitted features in their input order (GH #367).
+        transformed_df = transformed_df[feature_order + extra]
 
         if self.return_df or override_return_df:
             return transformed_df
@@ -512,7 +537,7 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
         This also uses the target for transforming, not only for training.
         """
         if y is None:
-            raise TypeError('fit_transform() missing argument: ' 'y' '')
+            raise TypeError('fit_transform() missing argument: y')
         return self.fit(X, y).transform(X, y)
 
     def get_feature_names(self) -> np.ndarray:
