@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``MultiHotEncoder.transform`` raises ``ValueError`` when an extra passthrough
+  column shares a fitted dummy's name, preventing duplicate labels and silent
+  data loss with ``drop_invariant=True``.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact

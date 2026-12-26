@@ -50,6 +50,39 @@ class TestMultiHotEncoder(TestCase):
                 pd.testing.assert_frame_equal(out, expected, check_dtype=False)
                 self.assertEqual(list(encoder.get_feature_names_out()), list(expected.columns))
 
+    def test_transform_rejects_passthrough_collisions(self):
+        """An extra column cannot reuse a dummy name, even if the dummy was invariant."""
+        train = pd.DataFrame({'tags': ['a|b', 'a']})
+        for use_cat_names, name in ((False, 'tags_1'), (True, 'tags_a')):
+            test = pd.DataFrame({'tags': ['b', 'a'], name: [10, 20]})
+            for drop_invariant in (False, True):
+                with self.subTest(name=name, drop_invariant=drop_invariant):
+                    enc = encoders.MultiHotEncoder(
+                        use_cat_names=use_cat_names, drop_invariant=drop_invariant
+                    ).fit(train)
+                    with self.assertRaisesRegex(ValueError, name):
+                        enc.transform(test)
+
+    def test_transform_rejects_collision_with_suffixed_dummy(self):
+        """The fitted suffix matters even when the output has no column labels."""
+        train = pd.DataFrame({'tags': ['a', 'b'], 'tags_1': [10, 20]})
+        enc = encoders.MultiHotEncoder(cols=['tags'], return_df=False).fit(train)
+        test = train.copy()
+        test['tags_1#'] = [30, 40]
+        with self.assertRaisesRegex(ValueError, 'tags_1#'):
+            enc.transform(test)
+
+    def test_transform_preserves_noncolliding_extras(self):
+        """Reordered inputs keep the fitted order, extra columns and duplicate row indices."""
+        train = pd.DataFrame({'tags': ['a|b', 'a'], 'keep': [1, 2]})
+        enc = encoders.MultiHotEncoder(cols=['tags'], drop_invariant=True).fit(train)
+        test = pd.DataFrame({'tags_3': [10, 20], 'keep': [3, 4], 'tags': ['a', 'b']}, index=[5, 5])
+        expected = pd.DataFrame(
+            {'tags_2': [0, 1], 'keep': [3, 4], 'tags_3': [10, 20]}, index=[5, 5]
+        )
+        pd.testing.assert_frame_equal(enc.transform(test), expected)
+        self.assertEqual(list(enc.get_feature_names_out()), ['tags_2', 'keep'])
+
     def test_delimiter_parameter(self):
         """The delimiter is configurable and may span several characters."""
         X = pd.DataFrame({'c': ['a;b', 'b', 'a']})
