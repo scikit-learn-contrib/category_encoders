@@ -219,6 +219,10 @@ class JamesSteinEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         self.ordinal_encoder = self.ordinal_encoder.fit(X)
         X_ordinal = self.ordinal_encoder.transform(X)
 
+        # Even finite float16 targets can overflow when computing the prior or variance.
+        if y.dtype.kind == 'f' and y.dtype.itemsize < 8:
+            y = y.astype(float)
+
         # Training
         if self.model == 'independent':
             self.mapping = self._train_independent(X_ordinal, y)

@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``JamesSteinEncoder`` computes statistics for float16 and float32 targets
+  in double precision. Overflow in the prior or variance could produce NaN
+  or infinite encodings even when all targets were finite.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact
