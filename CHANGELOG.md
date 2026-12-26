@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: ``PolynomialEncoder`` now constructs orthogonal polynomial contrasts with
+  a three-term recurrence instead of QR on raw Vandermonde powers ``x**k``.
+  High-cardinality columns previously lost polynomial symmetry around 50 levels
+  and overflowed float64 into NaNs at 165+ levels.
+
 * Fix: ``GLMMEncoder`` no longer raises ``ValueError: Cannot predict random effects
   from singular covariance structure`` for a regression target when the categories of
   a column do not differ more than expected by chance. The column now encodes to 0.

@@ -163,3 +163,30 @@ def test_contrast_encoders_single_level_keeps_unknown_indicator(encoder_cls):
     expected = encoder_cls().fit_transform(pd.DataFrame({'cat': ['A', 'B']}))
     np.testing.assert_allclose(out.to_numpy(), expected.to_numpy(), atol=1e-12)
     assert out.shape == (2, 1)
+
+
+@pytest.mark.parametrize('n_levels', [50, 170, 200])
+def test_poly_high_cardinality_stays_finite_and_symmetric(n_levels):
+    """High-cardinality polynomial contrasts must stay finite, orthonormal, and symmetric."""
+    with np.errstate(over='raise', invalid='raise', divide='raise'):
+        q = Poly().code_without_intercept(range(n_levels)).matrix
+
+    assert q.shape == (n_levels, n_levels - 1)
+    assert np.isfinite(q).all()
+    np.testing.assert_allclose(q.T @ q, np.eye(n_levels - 1), atol=1e-11)
+    np.testing.assert_allclose(q.mean(axis=0), np.zeros(n_levels - 1), atol=1e-12)
+    signs = np.array([(-1.0) ** (j + 1) for j in range(n_levels - 1)])
+    np.testing.assert_allclose(q[::-1], q * signs, atol=1e-11)
+    assert np.all(q[0] * signs > 0)
+
+
+def test_polynomial_encoder_high_cardinality():
+    """PolynomialEncoder must encode columns with 170+ levels without NaN overflow."""
+    x = pd.DataFrame({'cat': [f'level_{i}' for i in range(170)]})
+    with np.errstate(over='raise', invalid='raise', divide='raise'):
+        out = ce.PolynomialEncoder(cols=['cat']).fit_transform(x)
+
+    assert out.shape == (170, 169)
+    assert np.isfinite(out.to_numpy()).all()
+    np.testing.assert_allclose(out.to_numpy().T @ out.to_numpy(), np.eye(169), atol=1e-11)
+    np.testing.assert_allclose(out.to_numpy().mean(axis=0), np.zeros(169), atol=1e-12)
