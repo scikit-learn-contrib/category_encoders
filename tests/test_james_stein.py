@@ -42,6 +42,21 @@ class TestJamesSteinEncoder(TestCase):
         out = encoders.JamesSteinEncoder(return_df=False, model='independent').fit_transform(X, y)
         self.assertEqual([0, 1, 1, 1, 1], list(out), 'Should not result into division by zero')
 
+    def test_low_precision_targets(self):
+        """Compute shrinkage and the prior in double precision for low-precision targets."""
+        train = pd.DataFrame({'x': list('aabbccdd')})
+        test = pd.DataFrame({'x': ['a', 'b', 'c', 'd', 'unseen']})
+        for y in (
+            np.arange(7000, 15000, 1000, dtype=np.float16),
+            np.array([2**25, 1, -(2**25), 1, 4, 4, 6, 6], dtype=np.float32),
+        ):
+            for model in ('independent', 'pooled', 'beta'):
+                with self.subTest(dtype=y.dtype, model=model):
+                    encoder = encoders.JamesSteinEncoder(cols=['x'], model=model)
+                    expected = encoder.fit(train, y.astype(float)).transform(test)
+                    actual = encoder.fit(train, y).transform(test)
+                    np.testing.assert_allclose(actual['x'], expected['x'])
+
     def test_constant_target_independent(self):
         """A constant target encodes known and unseen categories to that constant."""
         X = pd.DataFrame({'x': ['a', 'a', 'b', 'b', 'c', 'c', 'd', 'd']})
