@@ -1,6 +1,9 @@
 Unreleased
 ==========
 
+* Fix: ``CatBoostEncoder`` preserves integer category sums during training so
+  large targets that cancel out do not erase small differences.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact
