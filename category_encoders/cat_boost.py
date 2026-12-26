@@ -180,10 +180,9 @@ class CatBoostEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
     def _transform(self, X, y=None):
         random_state_ = check_random_state(self.random_state)
 
-        # Prepare the data
         if y is not None:
-            # Convert bools to numbers (the target must be summable)
-            y = y.astype('double')
+            # Preserve integer targets until their category prefixes have been summed.
+            y = util.prepare_target_for_sum(y) if y.dtype.kind in 'iu' else y.astype(float)
 
         for col, colmap in self.mapping.items():
             level_notunique = colmap['count'] > 1
@@ -217,11 +216,21 @@ class CatBoostEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
                 #   https://tech.yandex.com/catboost/doc/dg/concepts/algorithm-main-stages_cat-to-numberic-docpage/
                 # Factorize preserves category identity and groups all missing values under -1.
                 # String conversion can merge distinct levels such as 1 and '1'.
-                codes, _ = pd.factorize(X[col])
-                temp = y.groupby(codes).agg(['cumsum', 'cumcount'])
-                # Subtracting a large current target can erase the previous sum by rounding.
-                previous_sum = temp['cumsum'].groupby(codes).shift(fill_value=0.0)
-                X[col] = (previous_sum + self._mean * self.a) / (temp['cumcount'] + self.a)
+                codes, levels = pd.factorize(X[col])
+                grouped = y.groupby(codes)
+                if y.dtype == object:
+                    # Prefixes can exceed int64. Keep Python integers in one pass, with
+                    # an extra slot for the -1 code used by missing values.
+                    totals = [0] * (len(levels) + 1)
+                    previous_sum = np.empty(len(y))
+                    for i, (code, target) in enumerate(zip(codes, y, strict=True)):
+                        previous_sum[i] = totals[code]
+                        totals[code] += int(target)
+                else:
+                    # Subtracting a large current target can erase the previous sum by rounding.
+                    sums = grouped.cumsum().astype(float)
+                    previous_sum = sums.groupby(codes).shift(fill_value=0.0)
+                X[col] = (previous_sum + self._mean * self.a) / (grouped.cumcount() + self.a)
 
             if self.handle_unknown == 'value':
                 X.loc[is_unknown_value, col] = self._mean
