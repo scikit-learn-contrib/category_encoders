@@ -610,6 +610,21 @@ class TestTargetEncoder(TestCase):
         values = enc.transform(pd.DataFrame({'A': ['a', 'b', 'c']}))['A'].to_numpy()
         np.testing.assert_allclose(values, [0.7976, 0.5476, 0.1891], atol=1e-4)
 
+    def test_hierarchy_columns_in_input(self):
+        """Test that the input may also contain the hierarchy columns."""
+        X, y = load_compass()
+        hierarchical_map = {'compass': {'N': ('N', 'NE'), 'S': ('S', 'SE'), 'W': 'W'}}
+        for hierarchy in (X[['HIER_compass_1']], hierarchical_map):
+            with self.subTest(hierarchy=type(hierarchy).__name__):
+                enc = encoders.TargetEncoder(
+                    smoothing=2, min_samples_leaf=2, hierarchy=hierarchy, cols=['compass']
+                )
+                expected = enc.fit_transform(X[['compass']], y)
+                result = enc.fit_transform(X, y)
+
+                pd.testing.assert_series_equal(result['compass'], expected['compass'])
+                pd.testing.assert_series_equal(result['HIER_compass_1'], X['HIER_compass_1'])
+
     def test_hierarchy_mapping_cols_missing(self):
         """Test that an error is raised when the dataframe is missing the hierarchy column."""
         X = ['N', 'N', 'NE', 'NE', 'NE', 'SE', 'SE', 'S', 'S', 'S', 'S', 'W', 'W', 'W', 'W', 'W']

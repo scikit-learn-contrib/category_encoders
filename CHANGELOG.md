@@ -1,6 +1,9 @@
 Unreleased
 ==========
 
+* Fix: fitting ``TargetEncoder`` with a ``hierarchy`` no longer fails when ``X``
+  also contains the hierarchy columns.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact
