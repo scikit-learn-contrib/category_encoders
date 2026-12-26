@@ -100,12 +100,12 @@ for a whole project or just for a single pipeline using
 
    Pipeline(
        steps=[
-           ("preprocessor", SomePreprocessor().set_output("pandas"),
+           ("preprocessor", SomePreprocessor().set_output(transform="pandas")),
            ("encoder", SomeEncoder()),
        ]
    )
 
-If you experience another bug, feel free to report it on [github](https://github.com/scikit-learn-contrib/category_encoders/issues)
+If you experience another bug, feel free to report it on `github <https://github.com/scikit-learn-contrib/category_encoders/issues>`_
 
 Contents:
 ---------
