@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``LeaveOneOutEncoder.fit_transform`` now uses the global mean for
+  singleton categories instead of raising ``ZeroDivisionError`` when large
+  integer targets require Python integer sums.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact

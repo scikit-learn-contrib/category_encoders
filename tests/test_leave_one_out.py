@@ -69,6 +69,18 @@ class TestLeaveOneOutEncoder(TestCase):
         expected = pd.DataFrame(data=[y.mean(), 0.5, 0, 0.5, y.mean()], columns=['col'])
         pd.testing.assert_frame_equal(expected, result)
 
+    def test_large_integer_target_with_singleton(self):
+        """Use the global mean for singletons even when sums require Python integers."""
+        X = pd.DataFrame({'col': ['a', 'a', 'b']})
+        big = 2**62
+        for dtype in ('int64', 'UInt64'):
+            with self.subTest(dtype=dtype):
+                y = pd.Series([big, 3, big], dtype=dtype)
+                result = encoders.LeaveOneOutEncoder().fit_transform(X, y)
+
+                # Subtracting the large target must still leave its small peer intact.
+                self.assertEqual(result['col'].tolist(), [3, big, (2 * big + 3) / 3])
+
     def test_handle_missing_value_nan_in_training(self):
         """Should encode missing values with the mean in training."""
         df = pd.DataFrame(
