@@ -1,6 +1,8 @@
 Unreleased
 ==========
 
+* Fix: preserve large integer labels in NumPy output from ``inverse_transform``.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact
