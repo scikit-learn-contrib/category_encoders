@@ -39,6 +39,14 @@ class TestRankHotEncoder(TestCase):
         self.assertEqual(t_f.shape[1] - (X.shape[1] - 1), len(X.categorical.unique()))
         self.assertTupleEqual(inv_tf.shape, X.shape)
 
+    def test_mixed_labels(self):
+        """Strings are ranked after the other labels, which they can't be compared with."""
+        X_mixed = pd.DataFrame({'id': ['b', 10, 'a', 2, np.nan]})
+        enc = encoders.RankHotEncoder(cols=['id'])
+        out = enc.fit_transform(X_mixed)
+        self.assertEqual(out.sum(axis=1).tolist(), [4, 2, 3, 1, 5])
+        pd.testing.assert_frame_equal(enc.inverse_transform(out), X_mixed)
+
     def test_na_categorical(self):
         """Test also NAs on pandas categorical are handled correctly."""
         enc = encoders.RankHotEncoder(handle_unknown='value', cols=['na_categorical'])

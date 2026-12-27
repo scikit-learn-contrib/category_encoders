@@ -1,6 +1,9 @@
 Unreleased
 ==========
 
+* Fix: ``GrayEncoder`` and ``RankHotEncoder`` accept columns that mix strings
+  with other labels, such as ``[10, 'a']``, like the other encoders. They sort
+  the labels and raised a ``TypeError``. Strings now come last.
 * Fix: ``GLMMEncoder`` no longer raises ``ValueError: Cannot predict random effects
   from singular covariance structure`` for a regression target when the categories of
   a column do not differ more than expected by chance. The column now encodes to 0.

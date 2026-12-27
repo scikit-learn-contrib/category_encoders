@@ -146,13 +146,13 @@ class GrayEncoder(BaseNEncoder):
             data_type = ordinal_mapping[0].get('data_type')
             ordinal_mapping = ordinal_mapping[0]['mapping']
             reverse_ordinal_mapping = {v: k for k, v in ordinal_mapping.to_dict().items()}
-            map_non_null['orig_value'] = map_non_null.index.to_series().map(reverse_ordinal_mapping)
             if utils.is_category(data_type) and data_type.ordered:
                 # an ordered Categorical declares the level order, and the ordinal
                 # codes already follow it; sorting by label would discard that order
                 map_non_null = map_non_null.sort_index()
             else:
-                map_non_null = map_non_null.sort_values(by='orig_value')
+                labels = map_non_null.index.to_series().map(reverse_ordinal_mapping)
+                map_non_null = map_non_null.loc[utils.sort_labels(labels).index]
             gray_encoding = [
                 self.gray_code(i + 1, n_cols_out) for i in range(map_non_null.shape[0])
             ]

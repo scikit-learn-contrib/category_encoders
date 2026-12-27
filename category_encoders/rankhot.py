@@ -155,7 +155,7 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                 handle_unknown='value',
                 handle_missing=oe_missing_strat,
             )
-            oe_col.fit(X[col].sort_values().to_frame(name=col))
+            oe_col.fit(util.sort_labels(X[col]).to_frame(name=col))
             ordered_mapping += oe_col.mapping
 
         self.ordinal_encoder = OrdinalEncoder(
