@@ -47,6 +47,10 @@ Unreleased
   cross-validating a pipeline that had been fitted before encoded categories
   missing from that earlier fit as unknown.
 
+* Fix: ``WOEEncoder`` now widens low-precision floating-point targets before
+  counting positives. With ``float16`` labels, rounding or overflow could
+  produce incorrect or non-finite log odds.
+
 * Fix: ``TargetEncoder`` now computes the global and per-group means of
   low-precision floating-point targets in double precision. Intermediate
   sums could lose small values or overflow even when the means were finite.

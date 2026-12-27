@@ -4,6 +4,7 @@ from unittest import TestCase  # or `from unittest import ...` if on Python 3.4+
 import category_encoders as encoders
 import numpy as np
 import pandas as pd
+import pytest
 
 import tests.helpers as th
 
@@ -269,3 +270,16 @@ class TestWeightOfEvidenceEncoder(TestCase):
 
         result = encoders.WOEEncoder(cols=['cat'], regularization=0).fit_transform(X, y)
         self.assertFalse(result['cat'].isna().any())
+
+
+@pytest.mark.parametrize('repeats', [683, 22_000])
+def test_half_precision_binary_target(repeats):
+    """Counting 2,049 or 66,000 positives in float16 would round down or overflow."""
+    X = pd.DataFrame({'group': np.tile(['a', 'a', 'b', 'b'], repeats)})
+    y = np.tile([0, 1, 1, 1], repeats)
+    query = pd.DataFrame({'group': ['a', 'b']})
+
+    expected = encoders.WOEEncoder().fit(X, y).transform(query)
+    actual = encoders.WOEEncoder().fit(X, y.astype(np.float16)).transform(query)
+
+    np.testing.assert_allclose(actual, expected)

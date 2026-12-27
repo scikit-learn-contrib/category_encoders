@@ -218,6 +218,7 @@ class WOEEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         mapping = {}
 
         # Calculate global statistics
+        y = util.prepare_target_for_sum(y)
         self._sum = y.sum()
         self._count = y.count()
 
