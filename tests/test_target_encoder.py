@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 from category_encoders.datasets import load_compass, load_postcodes
 from sklearn.compose import ColumnTransformer
+from sklearn.model_selection import StratifiedKFold
 
 import tests.helpers as th
 
@@ -553,6 +554,117 @@ class TestTargetEncoder(TestCase):
             X_shifted, y_shifted
         )
         np.testing.assert_allclose(result['c'].to_numpy(), expected['c'].to_numpy())
+
+    def test_hierarchy_columnwise_extra_rows_alias_level(self):
+        """Extra hierarchy rows must not prevent skipping a 1-to-1 alias level on X."""
+        X = pd.DataFrame({'c': list('aabbccdd')})
+        y = pd.Series([0, 0, 0, 1, 1, 0, 1, 1])
+        hierarchy = pd.DataFrame({'HIER_c_1': list('AABBCCDDDD')})
+        params = {'cols': ['c'], 'min_samples_leaf': 2, 'smoothing': 1}
+
+        expected = encoders.TargetEncoder(hierarchy=hierarchy.loc[X.index], **params).fit_transform(
+            X, y
+        )
+        no_hierarchy = encoders.TargetEncoder(**params).fit_transform(X, y)
+        pd.testing.assert_frame_equal(expected, no_hierarchy)
+
+        result = encoders.TargetEncoder(hierarchy=hierarchy, **params).fit_transform(X, y)
+        pd.testing.assert_frame_equal(result, expected)
+
+    def test_hierarchy_columnwise_extra_rows_postcodes_cv(self):
+        """Passing the full postcodes hierarchy to a CV fold must match slicing to X.index."""
+        X_pc, y_pc = load_postcodes('binary')
+        hier_cols = ['HIER_postcode_1', 'HIER_postcode_2', 'HIER_postcode_3', 'HIER_postcode_4']
+        pc_params = {'cols': ['postcode'], 'smoothing': 2, 'min_samples_leaf': 2}
+        for fold, (train_idx, _) in enumerate(StratifiedKFold(n_splits=5).split(X_pc, y_pc)):
+            with self.subTest(fold=fold):
+                X_tr = X_pc.iloc[train_idx][['postcode']]
+                y_tr = y_pc.iloc[train_idx]
+                res_full = encoders.TargetEncoder(
+                    hierarchy=X_pc[hier_cols], **pc_params
+                ).fit_transform(X_tr, y_tr)
+                res_sub = encoders.TargetEncoder(
+                    hierarchy=X_pc.loc[X_tr.index, hier_cols], **pc_params
+                ).fit_transform(X_tr, y_tr)
+                pd.testing.assert_frame_equal(res_full, res_sub)
+
+    def test_hierarchy_columnwise_extra_rows_constant_level(self):
+        """A level constant on X must still be skipped when held-out hierarchy rows vary."""
+        X = pd.DataFrame({'c': list('aabbccdd')})
+        y = pd.Series([0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0])
+        hierarchy = pd.DataFrame(
+            {
+                'HIER_c_1': ['N', 'N', 'N', 'N', 'S', 'S', 'S', 'S', 'N', 'S'],
+                'HIER_c_2': ['ALL'] * 8 + ['OTHER', 'OTHER'],
+            }
+        )
+        params = {'cols': ['c'], 'min_samples_leaf': 2, 'smoothing': 1}
+
+        expected = encoders.TargetEncoder(hierarchy=hierarchy.loc[X.index], **params).fit_transform(
+            X, y
+        )
+        without_constant = encoders.TargetEncoder(
+            hierarchy=hierarchy.loc[X.index, ['HIER_c_1']], **params
+        ).fit_transform(X, y)
+        pd.testing.assert_frame_equal(expected, without_constant)
+
+        result = encoders.TargetEncoder(hierarchy=hierarchy, **params).fit_transform(X, y)
+        pd.testing.assert_frame_equal(result, expected)
+
+    def test_hierarchy_columnwise_extra_rows_multilevel_no_leakage(self):
+        """Held-out hierarchy rows must not leak into multi-level parent-prior averages."""
+        X = pd.DataFrame({'c': ['a', 'a', 'b', 'b', 'c', 'd', 'e', 'e', 'f', 'f', 'g', 'h']})
+        y = pd.Series([0.0] * 6 + [10.0] * 6)
+        hierarchy = pd.DataFrame(
+            {
+                'HIER_c_1': ['P1'] * 6 + ['P2'] * 6 + ['P2'] * 6,
+                'HIER_c_2': ['M1'] * 4 + ['M2'] * 2 + ['M3'] * 4 + ['M4'] * 2 + ['M1'] * 6,
+            }
+        )
+        params = {'cols': ['c'], 'min_samples_leaf': 2, 'smoothing': 1}
+
+        expected = encoders.TargetEncoder(hierarchy=hierarchy.loc[X.index], **params).fit_transform(
+            X, y
+        )
+        result = encoders.TargetEncoder(hierarchy=hierarchy, **params).fit_transform(X, y)
+        pd.testing.assert_frame_equal(result, expected)
+
+    def test_hierarchy_columnwise_reordered_extra_rows_and_duplicate_index(self):
+        """Reordered extra hierarchy rows align by label and duplicate indices still fit."""
+        X = pd.DataFrame({'c': list('aabbccdd')}, index=pd.Index(range(10, 18)))
+        y = pd.Series([0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0], index=X.index)
+        hierarchy = pd.DataFrame(
+            {
+                'HIER_c_1': ['N', 'N', 'N', 'N', 'S', 'S', 'S', 'S', 'N', 'S'],
+                'HIER_c_2': list('AABBCCDDDD'),
+            },
+            index=pd.Index(range(10, 20)),
+        )
+        params = {'cols': ['c'], 'min_samples_leaf': 2, 'smoothing': 1}
+
+        with self.subTest(case='reordered_extra_rows'):
+            expected = encoders.TargetEncoder(
+                hierarchy=hierarchy.loc[X.index], **params
+            ).fit_transform(X, y)
+            reordered = encoders.TargetEncoder(
+                hierarchy=hierarchy.iloc[::-1], **params
+            ).fit_transform(X, y)
+            pd.testing.assert_frame_equal(reordered, expected)
+
+        with self.subTest(case='identical_duplicate_index'):
+            dup_index = pd.Index([0, 0, 1, 1, 2, 2, 3, 3])
+            X_dup = pd.DataFrame({'c': ['a', 'a', 'b', 'b', 'c', 'c', 'd', 'd']}, index=dup_index)
+            y_dup = pd.Series([1.0, 2.0, 3.0, 4.0, 10.0, 11.0, 12.0, 13.0], index=dup_index)
+            hier_dup = pd.DataFrame(
+                {'HIER_c_1': ['P', 'P', 'P', 'P', 'Q', 'Q', 'Q', 'Q']}, index=dup_index
+            )
+            res_dup = encoders.TargetEncoder(hierarchy=hier_dup, **params).fit_transform(
+                X_dup, y_dup
+            )
+            res_unique = encoders.TargetEncoder(
+                hierarchy=hier_dup.reset_index(drop=True), **params
+            ).fit_transform(X_dup.reset_index(drop=True), y_dup.reset_index(drop=True))
+            np.testing.assert_allclose(res_dup['c'].to_numpy(), res_unique['c'].to_numpy())
 
     def test_hierarchy_mapping_no_cols(self):
         """Test that an error is raised when the hierarchy is given but no columns to encode."""
