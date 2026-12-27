@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``GLMMEncoder`` no longer raises ``ValueError: Cannot predict random effects
+  from singular covariance structure`` for a regression target when the categories of
+  a column do not differ more than expected by chance. The column now encodes to 0.
+
 * Fix: ``CatBoostEncoder`` and ``LeaveOneOutEncoder`` no longer raise ``TypeError``
   on pandas 3 when none of the categories in a nullable integer or boolean column
   were seen in ``fit``, for example when predicting a single row with a new ID. The
@@ -17,7 +21,6 @@ Unreleased
   weight to rare ones. Before, many rare categories could hide the differences
   between the frequent ones. The fitted output values change for every user of the
   default model.
-
 
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
