@@ -815,6 +815,37 @@ class TestTargetEncoder(TestCase):
             ).fit_transform(X_u, y_u)
             pd.testing.assert_frame_equal(res_u, exp_u)
 
+        with self.subTest(case='signed_unsigned_64_above_2_53_and_identity_join'):
+            x_mi = pd.MultiIndex.from_arrays(
+                [pd.Index([2**53 + i for i in range(4)], dtype='UInt64'), ['g0', 'g0', 'g1', 'g1']],
+                names=['k', 'g'],
+            )
+            h_mi = pd.MultiIndex.from_arrays(
+                [
+                    pd.Index([2**53 + i for i in range(4)] + [-1, -1], dtype='int64'),
+                    ['g0', 'g0', 'g1', 'g1', 'g2', 'g2'],
+                ],
+                names=['k', 'g'],
+            )
+            X_64 = pd.DataFrame({'c': ['a', 'b', 'c', 'd']}, index=x_mi)
+            y_64 = pd.Series([0.0, 1.0, 10.0, 11.0], index=x_mi)
+            hier_64 = pd.DataFrame({'HIER_c_1': ['P1', 'P2', 'P1', 'P2', 'X', 'X']}, index=h_mi)
+            res_64 = encoders.TargetEncoder(hierarchy=hier_64, **params).fit_transform(X_64, y_64)
+            exp_64 = encoders.TargetEncoder(
+                hierarchy=hier_64.iloc[:4].set_axis(x_mi), **params
+            ).fit_transform(X_64, y_64)
+            pd.testing.assert_frame_equal(res_64, exp_64)
+
+            X_b2 = pd.DataFrame({'c': ['a', 'b']}, index=pd.Index([False, True], dtype=bool))
+            y_b2 = pd.Series([0.0, 10.0], index=X_b2.index)
+            hier_b2 = pd.DataFrame(
+                {'HIER_c_1': ['A', 'B', 'B', 'B']},
+                index=pd.Index([0, 1, pd.NA, pd.NA], dtype='Int64'),
+            )
+            res_b2 = encoders.TargetEncoder(hierarchy=hier_b2, **params).fit_transform(X_b2, y_b2)
+            exp_b2 = encoders.TargetEncoder(**params).fit_transform(X_b2, y_b2)
+            pd.testing.assert_frame_equal(res_b2, exp_b2)
+
     def test_hierarchy_mapping_no_cols(self):
         """Test that an error is raised when the hierarchy is given but no columns to encode."""
         hierarchical_map = {'Compass': {'N': ('N', 'NE'), 'S': ('S', 'SE'), 'W': 'W'}}

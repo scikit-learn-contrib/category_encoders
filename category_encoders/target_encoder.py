@@ -272,8 +272,22 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
             self.mapping = self.fit_target_encoding(X_ordinal, y)
 
     @staticmethod
+    def _int64_sign_kinds(index: pd.Index) -> set[str]:
+        """Collect signed ('i') and unsigned ('u') 64-bit integer kinds in an index."""
+        if isinstance(index, pd.MultiIndex):
+            return {k for lvl in index.levels for k in TargetEncoder._int64_sign_kinds(lvl)}
+        if isinstance(index, pd.CategoricalIndex):
+            return TargetEncoder._int64_sign_kinds(index.categories)
+        if (
+            getattr(index.dtype, 'itemsize', None) == 8
+            and getattr(index.dtype, 'kind', None) in ('i', 'u')
+        ):
+            return {index.dtype.kind}
+        return set()
+
+    @classmethod
     def _join_indexers(
-        left: pd.Index, right: pd.Index
+        cls, left: pd.Index, right: pd.Index
     ) -> tuple[np.ndarray | None, np.ndarray | None]:
         """Compute left-join indexers matching MultiIndex levels by position."""
         if isinstance(left, pd.MultiIndex) and isinstance(right, pd.MultiIndex):
@@ -285,11 +299,20 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         elif isinstance(right, pd.MultiIndex):
             right = right.to_flat_index()
 
+        def _as_object(idx: pd.Index) -> pd.Index:
+            return idx.to_flat_index() if isinstance(idx, pd.MultiIndex) else idx.astype(object)
+
+        if (cls._int64_sign_kinds(left) | cls._int64_sign_kinds(right)) == {'i', 'u'}:
+            _, lidx, ridx = _as_object(left).join(
+                _as_object(right), how='left', sort=False, return_indexers=True
+            )
+            return lidx, ridx
+
         try:
             _, lidx, ridx = left.join(right, how='left', sort=False, return_indexers=True)
         except ValueError:
-            _, lidx, ridx = left.astype(object).join(
-                right.astype(object), how='left', sort=False, return_indexers=True
+            _, lidx, ridx = _as_object(left).join(
+                _as_object(right), how='left', sort=False, return_indexers=True
             )
         return lidx, ridx
 
@@ -308,7 +331,9 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
 
         if X_hier.index.is_unique and not X_hier.index.equals(index):
             lidx, ridx = cls._join_indexers(index, X_hier.index)
-            if ridx is not None and len(ridx) == len(index) and (ridx != -1).all():
+            if ridx is None and lidx is None and len(X_hier) == len(index):
+                X_hier = X_hier.set_axis(index)
+            elif ridx is not None and len(ridx) == len(index) and (ridx != -1).all():
                 if lidx is not None:
                     order = np.empty(len(index), dtype=np.intp)
                     order[lidx] = ridx
