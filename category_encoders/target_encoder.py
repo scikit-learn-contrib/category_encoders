@@ -247,26 +247,7 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
                     'Its rows are matched to the rows of X by index.'
                 )
             if not X_hier.index.equals(X.index):
-                if not X_hier.index.is_unique:
-                    _, _, ridx = X.index.unique().join(
-                        X_hier.index, how='left', sort=False, return_indexers=True
-                    )
-                    if ridx is not None:
-                        valid = ridx[ridx >= 0]
-                        if len(valid) > 0:
-                            keep = np.zeros(len(X_hier), dtype=bool)
-                            keep[valid] = True
-                            X_hier = X_hier.iloc[keep]
-                if X_hier.index.is_unique and not X_hier.index.equals(X.index):
-                    _, lidx, ridx = X.index.join(
-                        X_hier.index, how='left', sort=False, return_indexers=True
-                    )
-                    if ridx is not None and len(ridx) == len(X.index) and (ridx != -1).all():
-                        if lidx is not None:
-                            order = np.empty(len(X.index), dtype=np.intp)
-                            order[lidx] = ridx
-                            ridx = order
-                        X_hier = X_hier.take(ridx)
+                X_hier = self._align_hierarchy_to_index(X_hier, X.index)
 
         if isinstance(inverted_hierarchy, (dict, pd.DataFrame)):
             enc_hier = OrdinalEncoder(
@@ -289,6 +270,52 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
             )
         else:
             self.mapping = self.fit_target_encoding(X_ordinal, y)
+
+    @staticmethod
+    def _join_indexers(
+        left: pd.Index, right: pd.Index
+    ) -> tuple[np.ndarray | None, np.ndarray | None]:
+        """Compute left-join indexers matching MultiIndex levels by position."""
+        if isinstance(left, pd.MultiIndex) and isinstance(right, pd.MultiIndex):
+            if left.nlevels == right.nlevels:
+                left = left.rename([None] * left.nlevels)
+                right = right.rename([None] * right.nlevels)
+        elif isinstance(left, pd.MultiIndex):
+            left = left.to_flat_index()
+        elif isinstance(right, pd.MultiIndex):
+            right = right.to_flat_index()
+
+        try:
+            _, lidx, ridx = left.join(right, how='left', sort=False, return_indexers=True)
+        except ValueError:
+            _, lidx, ridx = left.astype(object).join(
+                right.astype(object), how='left', sort=False, return_indexers=True
+            )
+        return lidx, ridx
+
+    @classmethod
+    def _align_hierarchy_to_index(cls, X_hier: pd.DataFrame, index: pd.Index) -> pd.DataFrame:
+        """Restrict and align hierarchy rows to match index without quadratic blowup."""
+        if len(index) == 0:
+            return X_hier.iloc[:0].set_axis(index)
+
+        if not X_hier.index.is_unique:
+            _, ridx = cls._join_indexers(index.unique(), X_hier.index)
+            if ridx is not None and (ridx != -1).all():
+                keep = np.zeros(len(X_hier), dtype=bool)
+                keep[ridx] = True
+                X_hier = X_hier.iloc[keep]
+
+        if X_hier.index.is_unique and not X_hier.index.equals(index):
+            lidx, ridx = cls._join_indexers(index, X_hier.index)
+            if ridx is not None and len(ridx) == len(index) and (ridx != -1).all():
+                if lidx is not None:
+                    order = np.empty(len(index), dtype=np.intp)
+                    order[lidx] = ridx
+                    ridx = order
+                X_hier = X_hier.take(ridx).set_axis(index)
+
+        return X_hier
 
     def fit_target_encoding(self, X: util.X_type, y: util.y_type) -> dict[str, np.ndarray]:
         """Fit the target encoding mapping.
