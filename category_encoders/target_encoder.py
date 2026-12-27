@@ -246,6 +246,8 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
                     'The hierarchy dataframe has no rows for some of the index labels of X. '
                     'Its rows are matched to the rows of X by index.'
                 )
+            if not X_hier.index.equals(X.index):
+                X_hier = X_hier.loc[X.index]
 
         if isinstance(inverted_hierarchy, (dict, pd.DataFrame)):
             enc_hier = OrdinalEncoder(
