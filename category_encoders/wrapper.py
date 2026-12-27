@@ -8,7 +8,6 @@ import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.model_selection import KFold, StratifiedKFold
-from sklearn.preprocessing import LabelEncoder
 from sklearn.utils.multiclass import type_of_target
 
 import category_encoders as encoders
@@ -352,13 +351,14 @@ class NestedCVWrapper(BaseEstimator, TransformerMixin):
                 )
             held_out[test] = False
 
-        # Share only the label vocabulary. A fold missing a class would otherwise
-        # renumber the remaining classes before computing its target statistics.
-        fold_params = {}
-        if isinstance(
-            self.feature_encoder, utils.SupervisedTransformerMixin
-        ) and not pd.api.types.is_numeric_dtype(y):
-            fold_params['_label_encoder'] = LabelEncoder().fit(y)
+        # Get the vocabulary after any label preprocessing by the encoder.
+        # Each fold starts from a separate copy of the original encoder.
+        full_encoder = copy.deepcopy(self.feature_encoder)
+        share_labels = hasattr(
+            full_encoder, '_cv_label_encoder'
+        ) and not pd.api.types.is_numeric_dtype(y)
+        if share_labels:
+            full_encoder.fit(X, y)
 
         # Get out-of-fold encoding for the training data
         folds = []
@@ -370,7 +370,9 @@ class NestedCVWrapper(BaseEstimator, TransformerMixin):
 
         for trn_idx, oof_idx in splits:
             feature_encoder = copy.deepcopy(self.feature_encoder)
-            feature_encoder.fit(X.iloc[trn_idx], y.iloc[trn_idx], **fold_params)
+            if share_labels:
+                feature_encoder._cv_label_encoder = getattr(full_encoder, 'lab_encoder_', None)
+            feature_encoder.fit(X.iloc[trn_idx], y.iloc[trn_idx])
             fold_out = feature_encoder.transform(X.iloc[oof_idx])
             order[np.asarray(oof_idx)] = np.arange(row_cursor, row_cursor + len(oof_idx))
             row_cursor += len(fold_out)
@@ -378,9 +380,9 @@ class NestedCVWrapper(BaseEstimator, TransformerMixin):
             if hasattr(feature_encoder, 'get_feature_names_out'):
                 fold_columns.append(pd.Index(feature_encoder.get_feature_names_out()))
 
-        # Train the encoder on all the training data for testing data
-        self.feature_encoder = copy.deepcopy(self.feature_encoder)
-        self.feature_encoder.fit(X, y)
+        if not share_labels:
+            full_encoder.fit(X, y)
+        self.feature_encoder = full_encoder
 
         # With drop_invariant, equally wide folds can keep different features.
         # pandas would silently fill the missing columns with NaN on concatenation.

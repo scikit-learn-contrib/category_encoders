@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 import pandas as pd
 import pytest
-from category_encoders import LeaveOneOutEncoder
+from category_encoders import CountTargetEncoder, LeaveOneOutEncoder, SummaryEncoder
 from category_encoders.wrapper import NestedCVWrapper
 from sklearn.model_selection import (
     GroupKFold,
@@ -96,6 +96,16 @@ def test_invalid_cv_is_rejected_before_fitting(data):
         fit.assert_not_called()
 
 
+def test_nested_cv_rejects_missing_string_targets():
+    """Missing string labels should trigger the encoder's usual target validation."""
+    X = pd.DataFrame({'cat': list('aabb')})
+    y = pd.Series(['no', pd.NA, 'yes', pd.NA], dtype='string')
+    wrapper = NestedCVWrapper(LeaveOneOutEncoder(), cv=KFold(n_splits=2))
+
+    with pytest.raises(ValueError, match='target column y must not contain missing values'):
+        wrapper.fit_transform(X, y)
+
+
 @pytest.mark.parametrize(
     'cv',
     [
@@ -178,21 +188,44 @@ def test_rejects_feature_kept_only_by_full_fit():
         wrapper.fit_transform(X, [0, 0, 0, 1, 0, 1, 1, 1])
 
 
+class UppercaseEncoder(LeaveOneOutEncoder):
+    """A supervised encoder that normalizes strings before fitting."""
+
+    def fit(self, X, y):
+        """Normalize the labels before the base encoder assigns their codes."""
+        return super().fit(X, y.str.upper())
+
+
+@pytest.mark.parametrize(
+    'encoder', [LeaveOneOutEncoder(), UppercaseEncoder(), SummaryEncoder(quantiles=[0.5])]
+)
 @pytest.mark.parametrize(
     ('labels', 'expected'),
     [
         (['no', 'yes'], [1.0, 0.0]),
-        (['a', 'b', 'c'], [1.5, 1.0, 0.5]),
+        (['2', '10', '3'], [1.0, 1.5, 0.5]),
     ],
 )
-def test_grouped_folds_keep_target_codes(labels, expected):
+def test_grouped_folds_keep_target_codes(encoder, labels, expected):
     """A class keeps its code when an earlier class is absent from a training fold."""
     y = np.repeat(labels, 2)
     X = pd.DataFrame({'cat': ['x'] * len(y)})
-    wrapper = NestedCVWrapper(LeaveOneOutEncoder(), cv=GroupKFold(n_splits=len(labels)))
+    wrapper = NestedCVWrapper(encoder, cv=GroupKFold(n_splits=len(labels)))
 
     oof = wrapper.fit_transform(X, y, groups=y)
 
-    # Each held-out group gets the mean of the other groups' codes.
-    np.testing.assert_allclose(oof['cat'], np.repeat(expected, 2))
-    np.testing.assert_allclose(wrapper.transform(X)['cat'], np.mean(expected))
+    # For these groups the mean and median of the remaining codes coincide.
+    np.testing.assert_allclose(oof.iloc[:, 0], np.repeat(expected, 2))
+    np.testing.assert_allclose(wrapper.transform(X).iloc[:, 0], np.mean(expected))
+
+
+def test_nested_cv_preserves_class_names():
+    """A class-aware encoder uses the original labels for its output columns."""
+    X = pd.DataFrame({'cat': list('abc') * 3})
+    y = pd.Series(['red', 'blue', 'green'] * 3)
+    wrapper = NestedCVWrapper(CountTargetEncoder(), cv=KFold(n_splits=3))
+
+    oof, inferred = wrapper.fit_transform(X, y, X_test=X)
+
+    assert list(oof.columns) == ['cat_blue', 'cat_green', 'cat_red']
+    pd.testing.assert_frame_equal(inferred, CountTargetEncoder().fit(X, y).transform(X))
