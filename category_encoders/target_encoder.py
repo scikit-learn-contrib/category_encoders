@@ -271,94 +271,60 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         else:
             self.mapping = self.fit_target_encoding(X_ordinal, y)
 
-    @staticmethod
-    def _is_lossy_int64_pair(left: pd.Index, right: pd.Index) -> bool:
-        def _kind(idx: pd.Index) -> tuple[str | None, int | None]:
-            if isinstance(idx, pd.CategoricalIndex):
-                idx = idx.categories
-            return getattr(idx.dtype, 'kind', None), getattr(idx.dtype, 'itemsize', None)
-
-        lk, ls = _kind(left)
-        rk, rs = _kind(right)
-        if lk == rk:
-            return False
-        left_i64 = ls == 8 and lk in ('i', 'u')
-        right_i64 = rs == 8 and rk in ('i', 'u')
-        if left_i64 and right_i64:
-            return True
-        return (left_i64 and rk == 'f') or (right_i64 and lk == 'f')
-
-    @classmethod
-    def _join_indexers(
-        cls, left: pd.Index, right: pd.Index
-    ) -> tuple[np.ndarray | None, np.ndarray | None]:
-        if isinstance(left, pd.MultiIndex) and not isinstance(right, pd.MultiIndex):
-            try:
-                right = pd.MultiIndex.from_tuples(right)
-            except (TypeError, ValueError):
-                left = left.to_flat_index()
-        elif isinstance(right, pd.MultiIndex) and not isinstance(left, pd.MultiIndex):
-            try:
-                left = pd.MultiIndex.from_tuples(left)
-            except (TypeError, ValueError):
-                right = right.to_flat_index()
-
-        if isinstance(left, pd.MultiIndex) and isinstance(right, pd.MultiIndex):
-            if left.nlevels == right.nlevels:
-                left = left.rename([None] * left.nlevels)
-                right = right.rename([None] * right.nlevels)
-                for level in range(left.nlevels):
-                    if cls._is_lossy_int64_pair(left.levels[level], right.levels[level]):
-                        left = left.set_levels(left.levels[level].astype(object), level=level)
-                        right = right.set_levels(right.levels[level].astype(object), level=level)
-        elif cls._is_lossy_int64_pair(left, right):
-            left = left.astype(object)
-            right = right.astype(object)
-
-        try:
-            _, lidx, ridx = left.join(right, how='left', sort=False, return_indexers=True)
-        except ValueError:
-            if isinstance(left, pd.MultiIndex) and isinstance(right, pd.MultiIndex):
-                left = left.set_levels([lvl.astype(object) for lvl in left.levels])
-                right = right.set_levels([lvl.astype(object) for lvl in right.levels])
-            else:
-                if isinstance(left, pd.MultiIndex):
-                    left = left.to_flat_index()
-                else:
-                    left = left.astype(object)
-                if isinstance(right, pd.MultiIndex):
-                    right = right.to_flat_index()
-                else:
-                    right = right.astype(object)
-            _, lidx, ridx = left.join(right, how='left', sort=False, return_indexers=True)
-        return lidx, ridx
-
     @classmethod
     def _align_hierarchy_to_index(cls, X_hier: pd.DataFrame, index: pd.Index) -> pd.DataFrame:
         if len(index) == 0:
             return X_hier.iloc[:0].set_axis(index)
 
-        if not X_hier.index.is_unique:
-            _, ridx = cls._join_indexers(index.unique(), X_hier.index)
-            if ridx is not None and (ridx != -1).all():
-                keep = np.zeros(len(X_hier), dtype=bool)
-                keep[ridx] = True
-                X_hier = X_hier.iloc[keep]
+        if (
+            X_hier.index.is_unique
+            and type(X_hier.index) is type(index)
+            and X_hier.index.dtype == index.dtype
+            and not isinstance(
+                X_hier.index, (pd.MultiIndex, pd.CategoricalIndex, pd.IntervalIndex)
+            )
+        ):
+            indexer = X_hier.index.get_indexer(index)
+            if (indexer != -1).all():
+                return X_hier.take(indexer).set_axis(index)
 
-        if X_hier.index.is_unique:
-            if X_hier.index.equals(index):
-                return X_hier.set_axis(index)
-            lidx, ridx = cls._join_indexers(index, X_hier.index)
-            if ridx is None and lidx is None and len(X_hier) == len(index):
-                X_hier = X_hier.set_axis(index)
-            elif ridx is not None and len(ridx) == len(index) and (ridx != -1).all():
-                if lidx is not None:
-                    order = np.empty(len(index), dtype=np.intp)
-                    order[lidx] = ridx
-                    ridx = order
-                X_hier = X_hier.take(ridx).set_axis(index)
+        na_sentinel = object()
 
-        return X_hier
+        def _key(val: object) -> object:
+            if isinstance(val, tuple):
+                return tuple(_key(v) for v in val)
+            if val is None or val is pd.NA or val is pd.NaT:
+                return na_sentinel
+            if isinstance(val, (float, np.floating)) and np.isnan(val):
+                return na_sentinel
+            return val
+
+        def _index_keys(idx: pd.Index) -> list[object]:
+            if isinstance(idx, pd.MultiIndex):
+                level_vals = [[_key(v) for v in lvl.tolist()] for lvl in idx.levels]
+                return [
+                    tuple(
+                        na_sentinel if c < 0 else vals[c]
+                        for vals, c in zip(level_vals, codes, strict=True)
+                    )
+                    for codes in zip(*idx.codes, strict=True)
+                ]
+            return [_key(v) for v in idx.tolist()]
+
+        x_keys = _index_keys(index)
+        x_set = set(x_keys)
+        matched_positions: list[int] = []
+        pos_by_key: dict[object, int | None] = {}
+        for pos, key in enumerate(_index_keys(X_hier.index)):
+            if key in x_set:
+                matched_positions.append(pos)
+                pos_by_key[key] = None if key in pos_by_key else pos
+
+        if len(pos_by_key) < len(x_set):
+            return X_hier
+        if all(pos is not None for pos in pos_by_key.values()):
+            return X_hier.take([pos_by_key[k] for k in x_keys]).set_axis(index)
+        return X_hier.take(matched_positions)
 
     def fit_target_encoding(self, X: util.X_type, y: util.y_type) -> dict[str, np.ndarray]:
         """Fit the target encoding mapping.
