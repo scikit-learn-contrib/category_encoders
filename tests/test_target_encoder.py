@@ -846,6 +846,47 @@ class TestTargetEncoder(TestCase):
             exp_b2 = encoders.TargetEncoder(**params).fit_transform(X_b2, y_b2)
             pd.testing.assert_frame_equal(res_b2, exp_b2)
 
+        with self.subTest(case='float_vs_int64_and_monotonic_multiindex_with_nan'):
+            x_f = pd.Index([float(2**53 + 2 * i) for i in range(4)], dtype='float64')
+            h_i = pd.Index(
+                [2**53, 2**53 + 1, 2**53 + 2, 2**53 + 4, 2**53 + 6, -1, -1], dtype='int64'
+            )
+            X_f = pd.DataFrame({'c': ['a', 'b', 'c', 'd']}, index=x_f)
+            y_f = pd.Series([0.0, 1.0, 10.0, 11.0], index=x_f)
+            hier_f = pd.DataFrame(
+                {'HIER_c_1': ['P1', 'EXTRA', 'P2', 'P1', 'P2', 'EX', 'EX']}, index=h_i
+            )
+            res_f = encoders.TargetEncoder(hierarchy=hier_f, **params).fit_transform(X_f, y_f)
+            exp_f = encoders.TargetEncoder(
+                hierarchy=hier_f.iloc[[0, 2, 3, 4]].set_axis(x_f), **params
+            ).fit_transform(X_f, y_f)
+            pd.testing.assert_frame_equal(res_f, exp_f)
+
+            x_mi = pd.MultiIndex.from_arrays(
+                [
+                    pd.Index(range(8), dtype='int64'),
+                    pd.Index(range(100, 108), dtype='uint64'),
+                    pd.Index([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, np.nan], dtype='float64'),
+                ]
+            )
+            h_mi = pd.MultiIndex.from_arrays(
+                [
+                    pd.Index(list(range(8)) + [8, 8], dtype='int64'),
+                    pd.Index(list(range(100, 108)) + [108, 108], dtype='uint64'),
+                    pd.Index([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, np.nan, 8.0, 8.0], dtype='float64'),
+                ]
+            )
+            X_mn = pd.DataFrame({'c': ['a', 'a', 'b', 'b', 'c', 'c', 'd', 'd']}, index=x_mi)
+            y_mn = pd.Series([0.0, 0.0, 1.0, 1.0, 10.0, 10.0, 11.0, 11.0], index=x_mi)
+            hier_mn = pd.DataFrame(
+                {'HIER_c_1': ['P'] * 4 + ['Q'] * 4 + ['R', 'R']}, index=h_mi
+            )
+            res_mn = encoders.TargetEncoder(hierarchy=hier_mn, **params).fit_transform(X_mn, y_mn)
+            exp_mn = encoders.TargetEncoder(
+                hierarchy=hier_mn.iloc[:8], **params
+            ).fit_transform(X_mn, y_mn)
+            pd.testing.assert_frame_equal(res_mn, exp_mn)
+
     def test_hierarchy_mapping_no_cols(self):
         """Test that an error is raised when the hierarchy is given but no columns to encode."""
         hierarchical_map = {'Compass': {'N': ('N', 'NE'), 'S': ('S', 'SE'), 'W': 'W'}}

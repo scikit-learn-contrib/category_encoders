@@ -272,53 +272,69 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
             self.mapping = self.fit_target_encoding(X_ordinal, y)
 
     @staticmethod
-    def _int64_sign_kinds(index: pd.Index) -> set[str]:
-        """Collect signed ('i') and unsigned ('u') 64-bit integer kinds in an index."""
-        if isinstance(index, pd.MultiIndex):
-            return {k for lvl in index.levels for k in TargetEncoder._int64_sign_kinds(lvl)}
-        if isinstance(index, pd.CategoricalIndex):
-            return TargetEncoder._int64_sign_kinds(index.categories)
-        if (
-            getattr(index.dtype, 'itemsize', None) == 8
-            and getattr(index.dtype, 'kind', None) in ('i', 'u')
-        ):
-            return {index.dtype.kind}
-        return set()
+    def _is_lossy_int64_pair(left: pd.Index, right: pd.Index) -> bool:
+        def _kind(idx: pd.Index) -> tuple[str | None, int | None]:
+            if isinstance(idx, pd.CategoricalIndex):
+                idx = idx.categories
+            return getattr(idx.dtype, 'kind', None), getattr(idx.dtype, 'itemsize', None)
+
+        lk, ls = _kind(left)
+        rk, rs = _kind(right)
+        if lk == rk:
+            return False
+        left_i64 = ls == 8 and lk in ('i', 'u')
+        right_i64 = rs == 8 and rk in ('i', 'u')
+        if left_i64 and right_i64:
+            return True
+        return (left_i64 and rk == 'f') or (right_i64 and lk == 'f')
 
     @classmethod
     def _join_indexers(
         cls, left: pd.Index, right: pd.Index
     ) -> tuple[np.ndarray | None, np.ndarray | None]:
-        """Compute left-join indexers matching MultiIndex levels by position."""
+        if isinstance(left, pd.MultiIndex) and not isinstance(right, pd.MultiIndex):
+            try:
+                right = pd.MultiIndex.from_tuples(right)
+            except (TypeError, ValueError):
+                left = left.to_flat_index()
+        elif isinstance(right, pd.MultiIndex) and not isinstance(left, pd.MultiIndex):
+            try:
+                left = pd.MultiIndex.from_tuples(left)
+            except (TypeError, ValueError):
+                right = right.to_flat_index()
+
         if isinstance(left, pd.MultiIndex) and isinstance(right, pd.MultiIndex):
             if left.nlevels == right.nlevels:
                 left = left.rename([None] * left.nlevels)
                 right = right.rename([None] * right.nlevels)
-        elif isinstance(left, pd.MultiIndex):
-            left = left.to_flat_index()
-        elif isinstance(right, pd.MultiIndex):
-            right = right.to_flat_index()
-
-        def _as_object(idx: pd.Index) -> pd.Index:
-            return idx.to_flat_index() if isinstance(idx, pd.MultiIndex) else idx.astype(object)
-
-        if (cls._int64_sign_kinds(left) | cls._int64_sign_kinds(right)) == {'i', 'u'}:
-            _, lidx, ridx = _as_object(left).join(
-                _as_object(right), how='left', sort=False, return_indexers=True
-            )
-            return lidx, ridx
+                for level in range(left.nlevels):
+                    if cls._is_lossy_int64_pair(left.levels[level], right.levels[level]):
+                        left = left.set_levels(left.levels[level].astype(object), level=level)
+                        right = right.set_levels(right.levels[level].astype(object), level=level)
+        elif cls._is_lossy_int64_pair(left, right):
+            left = left.astype(object)
+            right = right.astype(object)
 
         try:
             _, lidx, ridx = left.join(right, how='left', sort=False, return_indexers=True)
         except ValueError:
-            _, lidx, ridx = _as_object(left).join(
-                _as_object(right), how='left', sort=False, return_indexers=True
-            )
+            if isinstance(left, pd.MultiIndex) and isinstance(right, pd.MultiIndex):
+                left = left.set_levels([lvl.astype(object) for lvl in left.levels])
+                right = right.set_levels([lvl.astype(object) for lvl in right.levels])
+            else:
+                if isinstance(left, pd.MultiIndex):
+                    left = left.to_flat_index()
+                else:
+                    left = left.astype(object)
+                if isinstance(right, pd.MultiIndex):
+                    right = right.to_flat_index()
+                else:
+                    right = right.astype(object)
+            _, lidx, ridx = left.join(right, how='left', sort=False, return_indexers=True)
         return lidx, ridx
 
     @classmethod
     def _align_hierarchy_to_index(cls, X_hier: pd.DataFrame, index: pd.Index) -> pd.DataFrame:
-        """Restrict and align hierarchy rows to match index without quadratic blowup."""
         if len(index) == 0:
             return X_hier.iloc[:0].set_axis(index)
 
