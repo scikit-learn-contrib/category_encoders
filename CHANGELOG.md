@@ -21,6 +21,7 @@ Unreleased
   weight to rare ones. Before, many rare categories could hide the differences
   between the frequent ones. The fitted output values change for every user of the
   default model.
+* Fix: preserve large integer labels in NumPy output from ``inverse_transform``.
 
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of

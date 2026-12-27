@@ -1338,7 +1338,21 @@ class BaseEncoder(BaseEstimator):
 
     def _inverse_transform_output(self, X: pd.DataFrame) -> np.ndarray | pd.DataFrame:
         """Shape a decoded frame per the return_df contract."""
-        return X if self.return_df else X.to_numpy()
+        if self.return_df:
+            return X
+        result = X.to_numpy()
+        if result.dtype.kind == 'f':
+            limit = 1 << (np.finfo(result.dtype).nmant + 1)
+            for i, (_, column) in enumerate(X.items()):
+                if not is_integer_dtype(column.dtype):
+                    continue
+                # Compare as Python numbers so NumPy cannot round the integers again.
+                large = np.abs(result[:, i]) >= limit
+                if large.any() and not np.array_equal(
+                    column[large].to_numpy(dtype=object), result[large, i].astype(object)
+                ):
+                    return X.to_numpy(dtype=object, na_value=np.nan)
+        return result
 
     def _drop_invariants(
         self, df: pd.DataFrame, override_return_df: bool

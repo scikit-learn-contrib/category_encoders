@@ -109,3 +109,32 @@ def test_inverse_transform_nullable_and_categorical_keep_dtype(
     assert decoded['x'].dtype == train['x'].dtype
     assert decoded['x'].iloc[0] == train['x'].iloc[0]
     assert pd.isna(decoded['x'].iloc[1])
+
+
+@pytest.mark.parametrize('encoder_name,kwargs', CASES)
+def test_array_inverse_preserves_integer_labels_with_float_column(encoder_name, kwargs):
+    """A decoded float column must not merge distinct integer labels."""
+    first = 2**53
+    train = pd.DataFrame({'x': [first, first + 1, first + 2], 'weight': [0.25, 0.5, 0.75]})
+    encoder = getattr(encoders, encoder_name)(cols=['x', 'weight'], return_df=False, **kwargs)
+    encoded = encoder.fit_transform(train)
+
+    decoded = encoder.inverse_transform(encoded)
+
+    assert isinstance(decoded, np.ndarray)
+    assert [int(value) for value in decoded[:, 0]] == train['x'].tolist()
+    np.testing.assert_array_equal(decoded[:, 1], train['weight'])
+    exact = encoder.inverse_transform(encoded[[0, 2]])
+    assert exact.dtype == train.iloc[[0, 2]].to_numpy().dtype
+
+
+def test_array_inverse_preserves_nullable_integer_labels():
+    """Missing values must not force known integer labels through float64."""
+    first = 10**17
+    train = pd.DataFrame({'x': pd.Series([first, first + 1, None], dtype='Int64')})
+    encoder = encoders.OneHotEncoder(cols=['x'], return_df=False)
+
+    decoded = encoder.inverse_transform(encoder.fit_transform(train))
+
+    assert [int(value) for value in decoded[:2, 0]] == [first, first + 1]
+    assert pd.isna(decoded[2, 0])
