@@ -329,7 +329,9 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
                 keep[ridx] = True
                 X_hier = X_hier.iloc[keep]
 
-        if X_hier.index.is_unique and not X_hier.index.equals(index):
+        if X_hier.index.is_unique:
+            if X_hier.index.equals(index):
+                return X_hier.set_axis(index)
             lidx, ridx = cls._join_indexers(index, X_hier.index)
             if ridx is None and lidx is None and len(X_hier) == len(index):
                 X_hier = X_hier.set_axis(index)
