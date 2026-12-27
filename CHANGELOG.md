@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``OrdinalEncoder`` now honors mappings set through ``set_params`` and
+  ``GridSearchCV``. Setting ``mapping=None`` restores automatic category ordering.
+  Reusing fitted parameters leaves automatically learned mappings free to refit.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact

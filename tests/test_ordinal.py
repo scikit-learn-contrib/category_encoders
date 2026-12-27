@@ -9,6 +9,9 @@ import category_encoders.utils as util
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.linear_model import LinearRegression
+from sklearn.model_selection import GridSearchCV
+from sklearn.pipeline import Pipeline
 
 import tests.helpers as th
 
@@ -149,6 +152,66 @@ class TestOrdinalEncoder(TestCase):
         result = enc.transform(test)['city'].tolist()
 
         self.assertEqual(expected, result)
+
+    def test_set_params_mapping(self):
+        """A supplied mapping replaces a learned mapping and survives refitting."""
+        X = pd.DataFrame({'size': ['high', 'low', 'medium']})
+        mapping = [{'col': 'size', 'mapping': {'low': 1, 'medium': 2, 'high': 3}}]
+        enc = encoders.OrdinalEncoder().fit(X)
+        self.assertIs(enc.set_params(mapping=mapping), enc)
+        self.assertIsInstance(mapping[0]['mapping'], dict)
+        self.assertEqual(enc.fit_transform(X)['size'].tolist(), [3, 1, 2])
+        self.assertEqual(enc.fit_transform(X.iloc[::-1])['size'].tolist(), [2, 1, 3])
+
+    def test_set_params_clear_mapping(self):
+        """Clearing a supplied mapping restores learning in order of appearance."""
+        X = pd.DataFrame({'size': ['high', 'low']})
+        enc = encoders.OrdinalEncoder(mapping=[{'col': 'size', 'mapping': {'high': 2, 'low': 1}}])
+        enc.set_params(mapping=None)
+        self.assertEqual(enc.fit_transform(X)['size'].tolist(), [1, 2])
+
+    def test_set_params_invalid_mapping(self):
+        """Validate mappings supplied through set_params just as in the constructor."""
+        with self.assertRaisesRegex(KeyError, 'mapping'):
+            encoders.OrdinalEncoder().set_params(mapping=[{'col': 'size'}])
+
+    def test_learned_mapping_round_trip(self):
+        """Reusing fitted parameters must not freeze the categories of the first fit."""
+        X = pd.DataFrame({'size': ['a', 'b', 'c', 'd']})
+        for same in (True, False):
+            for pipeline in (False, True):
+                with self.subTest(same=same, pipeline=pipeline):
+                    source = encoders.OrdinalEncoder().fit(X.iloc[:2])
+                    target = source if same else encoders.OrdinalEncoder()
+                    if pipeline:
+                        source = Pipeline([('enc', source)])
+                        target = Pipeline([('enc', target)])
+                    params = source.get_params()
+                    if pipeline and not same:
+                        params = {k: v for k, v in params.items() if k.startswith('enc__')}
+                    target.set_params(**params)
+                    result = target.fit_transform(X)
+                    self.assertEqual(result['size'].tolist(), [1, 2, 3, 4])
+
+    def test_invalid_parameter_keeps_mapping(self):
+        """A rejected parameter update must not clear an existing mapping."""
+        enc = encoders.OrdinalEncoder(mapping=[{'col': 'size', 'mapping': {'a': 10}}])
+        with self.assertRaisesRegex(ValueError, 'bogus'):
+            enc.set_params(mapping=None, bogus=1)
+        self.assertEqual(enc.fit_transform(pd.DataFrame({'size': ['a']}))['size'].tolist(), [10])
+
+    def test_grid_search_mapping(self):
+        """Grid search scores each candidate with its own category order."""
+        X = pd.DataFrame({'size': ['high', 'low', 'medium'] * 3})
+        mappings = [
+            [{'col': 'size', 'mapping': {'high': 1, 'low': 2, 'medium': 3}}],
+            [{'col': 'size', 'mapping': {'high': 3, 'low': 1, 'medium': 2}}],
+        ]
+        pipe = Pipeline([('enc', encoders.OrdinalEncoder()), ('reg', LinearRegression())])
+        search = GridSearchCV(pipe, {'enc__mapping': mappings}, cv=3, error_score='raise')
+        search.fit(X, [3, 1, 2] * 3)
+        np.testing.assert_allclose(search.cv_results_['mean_test_score'], [0.25, 1.0])
+        self.assertEqual(search.best_index_, 1)
 
     def test_custom_mapping(self):
         """Test that custom mapping is correctly applied."""
