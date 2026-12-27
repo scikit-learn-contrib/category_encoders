@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import warnings
+from copy import deepcopy
 from typing import Callable
 
 import numpy as np
@@ -13,6 +14,10 @@ import category_encoders.utils as util
 PANDAS_MAJOR = int(pd.__version__.split('.')[0])
 
 __author__ = 'willmcginnis'
+
+
+class _LearnedMapping(list):
+    """Identify fitted mappings passed between encoders via get_params()."""
 
 
 class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
@@ -162,6 +167,21 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         self.mapping = mapping
         self.index_start = index_start
 
+    def set_params(self, **params):
+        """Keep explicitly set mappings distinct from mappings learned during fit."""
+        if 'mapping' not in params:
+            return super().set_params(**params)
+
+        mapping = params.pop('mapping')
+        learned = isinstance(mapping, _LearnedMapping)
+        if mapping is not None and not learned:
+            mapping = self._validate_supplied_mapping(deepcopy(mapping))
+        super().set_params(**params)
+        self.mapping = mapping
+        self.mapping_supplied = mapping is not None and not learned
+        self._learned_mapping = mapping if learned else None
+        return self
+
     @property
     def category_mapping(self) -> list[dict[str, str | dict | pd.Series]] | None:
         """The underlying category mapping."""
@@ -191,7 +211,7 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             handle_missing=self.handle_missing,
             index_start=self.index_start,
         )
-        self.mapping = self._learned_mapping = categories
+        self.mapping = self._learned_mapping = _LearnedMapping(categories)
 
     def _transform(self, X: pd.DataFrame) -> pd.DataFrame:
         X, _ = self.ordinal_encoding(
