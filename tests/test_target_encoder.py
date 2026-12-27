@@ -666,6 +666,71 @@ class TestTargetEncoder(TestCase):
             ).fit_transform(X_dup.reset_index(drop=True), y_dup.reset_index(drop=True))
             np.testing.assert_allclose(res_dup['c'].to_numpy(), res_unique['c'].to_numpy())
 
+    def test_hierarchy_columnwise_boolean_and_categorical_indices(self):
+        """Boolean, duplicate Categorical, and overlapping Interval indices align by label."""
+        params = {'cols': ['c'], 'min_samples_leaf': 2, 'smoothing': 1}
+
+        for dtype in (bool, 'boolean', object):
+            with self.subTest(case='boolean_subset', dtype=dtype):
+                X_bool = pd.DataFrame({'c': ['a']}, index=pd.Index([True], dtype=dtype))
+                y_bool = pd.Series([1.0], index=X_bool.index)
+                hier_bool = pd.DataFrame(
+                    {'HIER_c_1': ['P1', 'P2']}, index=pd.Index([True, False], dtype=dtype)
+                )
+                result = encoders.TargetEncoder(hierarchy=hier_bool, **params).fit_transform(
+                    X_bool, y_bool
+                )
+                np.testing.assert_allclose(result['c'].to_numpy(), [1.0])
+
+            with self.subTest(case='boolean_reordered', dtype=dtype):
+                X_bool = pd.DataFrame({'c': ['a', 'b']}, index=pd.Index([False, True], dtype=dtype))
+                y_bool = pd.Series([0.0, 10.0], index=X_bool.index)
+                hier_bool = pd.DataFrame(
+                    {'HIER_c_1': ['P_true', 'P_false']},
+                    index=pd.Index([True, False], dtype=dtype),
+                )
+                result = encoders.TargetEncoder(hierarchy=hier_bool, **params).fit_transform(
+                    X_bool, y_bool
+                )
+                expected = encoders.TargetEncoder(
+                    hierarchy=pd.DataFrame({'HIER_c_1': ['P_false', 'P_true']}, index=X_bool.index),
+                    **params,
+                ).fit_transform(X_bool, y_bool)
+                pd.testing.assert_frame_equal(result, expected)
+
+        with self.subTest(case='duplicate_categorical_extra_category'):
+            x_idx = pd.CategoricalIndex(
+                ['a', 'a', 'b', 'b', 'c', 'c', 'd', 'd'], categories=list('abcd')
+            )
+            h_idx = pd.CategoricalIndex(
+                ['a', 'a', 'b', 'b', 'c', 'c', 'd', 'd'], categories=list('abcde')
+            )
+            X_cat = pd.DataFrame({'c': ['a', 'a', 'b', 'b', 'c', 'c', 'd', 'd']}, index=x_idx)
+            y_cat = pd.Series([1.0, 2.0, 3.0, 4.0, 10.0, 11.0, 12.0, 13.0], index=x_idx)
+            hier_cat = pd.DataFrame(
+                {'HIER_c_1': ['P', 'P', 'P', 'P', 'Q', 'Q', 'Q', 'Q']}, index=h_idx
+            )
+            result = encoders.TargetEncoder(hierarchy=hier_cat, **params).fit_transform(
+                X_cat, y_cat
+            )
+            expected = encoders.TargetEncoder(
+                hierarchy=hier_cat.reset_index(drop=True), **params
+            ).fit_transform(X_cat.reset_index(drop=True), y_cat.reset_index(drop=True))
+            np.testing.assert_allclose(result['c'].to_numpy(), expected['c'].to_numpy())
+
+        with self.subTest(case='overlapping_interval_index'):
+            x_idx = pd.IntervalIndex.from_tuples([(0, 2), (1, 3), (2, 4), (3, 5)])
+            h_idx = pd.IntervalIndex.from_tuples([(3, 5), (2, 4), (1, 3), (0, 2), (4, 6)])
+            X_iv = pd.DataFrame({'c': ['a', 'a', 'b', 'b']}, index=x_idx)
+            y_iv = pd.Series([0.0, 1.0, 10.0, 11.0], index=x_idx)
+            hier_iv = pd.DataFrame({'HIER_c_1': ['Q', 'Q', 'P', 'P', 'EXTRA']}, index=h_idx)
+            result = encoders.TargetEncoder(hierarchy=hier_iv, **params).fit_transform(X_iv, y_iv)
+            expected = encoders.TargetEncoder(
+                hierarchy=pd.DataFrame({'HIER_c_1': ['P', 'P', 'Q', 'Q']}, index=x_idx),
+                **params,
+            ).fit_transform(X_iv, y_iv)
+            pd.testing.assert_frame_equal(result, expected)
+
     def test_hierarchy_mapping_no_cols(self):
         """Test that an error is raised when the hierarchy is given but no columns to encode."""
         hierarchical_map = {'Compass': {'N': ('N', 'NE'), 'S': ('S', 'SE'), 'W': 'W'}}

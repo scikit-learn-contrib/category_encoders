@@ -247,7 +247,12 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
                     'Its rows are matched to the rows of X by index.'
                 )
             if not X_hier.index.equals(X.index):
-                X_hier = X_hier.loc[X.index]
+                if not X_hier.index.is_unique:
+                    X_hier = X_hier.iloc[X_hier.index.isin(X.index)]
+                if X_hier.index.is_unique:
+                    indexer = X_hier.index.get_indexer_for(X.index)
+                    if (indexer != -1).all():
+                        X_hier = X_hier.take(indexer)
 
         if isinstance(inverted_hierarchy, (dict, pd.DataFrame)):
             enc_hier = OrdinalEncoder(
