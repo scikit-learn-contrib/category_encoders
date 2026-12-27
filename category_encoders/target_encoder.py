@@ -231,11 +231,20 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
                         f'HIER_{str(switch)}_{str(i + 1)}'
                         for i in range(self.hierarchy_depth[switch])
                     ]
-                    df = pd.DataFrame(
-                        X[switch].map(inverted_hierarchy[switch]).tolist(),
-                        index=X.index,
-                        columns=colnames,
-                    )
+                    mapping = inverted_hierarchy[switch]
+                    if len(colnames) > 1:
+                        column = X[switch]
+                        if isinstance(column.dtype, pd.CategoricalDtype):
+                            column = column.astype(object)
+                        # Keep pandas key matching and give unmapped rows the full path width.
+                        missing = (np.nan,) * len(colnames)
+                        paths = [
+                            path if isinstance(path, tuple) else missing
+                            for path in column.map(mapping)
+                        ]
+                    else:
+                        paths = X[switch].map(mapping).tolist()
+                    df = pd.DataFrame(paths, index=X.index, columns=colnames)
                     X_hier = pd.concat([X_hier, df], axis=1)
         elif isinstance(inverted_hierarchy, pd.DataFrame):
             X_hier = inverted_hierarchy

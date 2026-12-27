@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``TargetEncoder`` now fits a multi-level dictionary hierarchy when the
+  first row is missing or unmapped, and supports categorical columns with
+  multi-level dictionaries. Pandas key matching is preserved.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact

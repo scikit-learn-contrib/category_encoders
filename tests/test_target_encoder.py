@@ -582,6 +582,49 @@ class TestTargetEncoder(TestCase):
         np.testing.assert_allclose(missing_first, missing_last)
         np.testing.assert_allclose(missing_first, [0.9936, 0.9881, 0.0576, 0.3571], atol=1e-4)
 
+    def test_multilevel_hierarchy_with_missing_or_unmapped_first_row(self):
+        """An absent hierarchy path must not make fitting depend on row order."""
+        hierarchy = {
+            'Animal': {
+                'Warm': {'Mammal': ('Cat', 'Dog'), 'Bird': ('Kite', 'Owl')},
+                'Cold': {'Reptile': ('Snake', 'Lizard')},
+            }
+        }
+        y = pd.Series([0, 1, 0, 1, 1, 0])
+        for first, dtype in [
+            (np.nan, object),
+            ('Other', object),
+            (np.nan, 'category'),
+            ('Owl', 'category'),
+        ]:
+            with self.subTest(first=first, dtype=dtype):
+                animals = [first, 'Cat', 'Dog', 'Snake', 'Cat', 'Kite']
+                X = pd.DataFrame({'Animal': animals}, dtype=dtype)
+                enc = encoders.TargetEncoder(cols=['Animal'], hierarchy=hierarchy)
+                expected = enc.fit(X.iloc[::-1], y.iloc[::-1]).transform(X)
+                pd.testing.assert_frame_equal(enc.fit_transform(X, y), expected, check_exact=True)
+
+    def test_multilevel_hierarchy_preserves_nan_and_date_keys(self):
+        """Mapped leaves must use the same parents as an explicit hierarchy frame."""
+        y = pd.Series([1, 0, 1, 1, 1, 0, 1, 0])
+        parents = pd.DataFrame(
+            {'HIER_x_1': list('KKKKUUUU'), 'HIER_x_2': list('AABBCCCC')}
+        )
+        dates = pd.date_range('2024-01-01', periods=6)
+        numbers = [1, 2, 3, 4, np.nan, -1]
+        for values, keys in [(numbers, numbers), (dates, dates.date)]:
+            with self.subTest(key=keys[4]):
+                X = pd.DataFrame({'x': [*values, *values[4:]]})
+                hierarchy = {
+                    'x': {
+                        'K': {'A': tuple(keys[:2]), 'B': tuple(keys[2:4])},
+                        'U': {'C': tuple(keys[4:])},
+                    }
+                }
+                expected = encoders.TargetEncoder(cols=['x'], hierarchy=parents).fit_transform(X, y)
+                actual = encoders.TargetEncoder(cols=['x'], hierarchy=hierarchy).fit_transform(X, y)
+                pd.testing.assert_frame_equal(actual, expected, check_exact=True)
+
     def test_hierarchy_leaf_alias_with_reversed_codes(self):
         """A one-to-one city alias must not add a second round of smoothing."""
         X = pd.DataFrame({'city': list('aabbccdd')})
