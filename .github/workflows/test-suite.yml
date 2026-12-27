@@ -95,13 +95,13 @@ jobs:
       run: |
         poetry run ruff check category_encoders
     - name: Changelog check
+      if: github.event_name == 'pull_request'
       env:
         GH_TOKEN: ${{ github.token }}
         NUMBER: ${{ github.event.number }}
       run: |
         # Require a CHANGELOG.md entry (presence, not issue refs) whenever a PR
         # changes library or test code. Escape hatch: the 'no-changelog' label.
-        # On push events there is no PR number, so the label check is skipped.
         BASE="origin/${{ github.base_ref }}"
         CHANGED=$(git diff --name-only "$(git merge-base "$BASE" HEAD)")
         if echo "$CHANGED" | grep -qE '^(category_encoders/|tests/)'; then
