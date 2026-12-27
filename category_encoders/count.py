@@ -56,10 +56,10 @@ class CountEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         return_df: bool
             boolean for whether to return a pandas DataFrame from transform
             (otherwise it will be a numpy array).
-        handle_missing: str
-            how to handle missing values at fit time. Options are 'error', 'return_nan',
-            and 'value'. Default 'value', which treat nans as a countable category at
-            fit time.
+        handle_missing: str or dict of {column : option, ...}
+            How to handle missing values during fit and transform. Options are 'error',
+            'return_nan' and 'value'. The default 'value' treats missing values as a
+            countable category. Columns omitted from a dict use the default.
         handle_unknown: str, int or dict of {column : option, ...}.
             how to handle unknown labels at transform time. Options are 'error'
             'return_nan', 'value' and int. Default 'value', which fills unknown

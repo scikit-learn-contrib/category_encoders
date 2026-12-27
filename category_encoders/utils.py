@@ -1125,9 +1125,7 @@ class BaseEncoder(BaseEstimator):
                 )
             raise ValueError(msg)
 
-        if self.handle_missing == 'error':
-            if X[self.cols].isna().any().any():
-                raise ValueError('Columns to be encoded cannot contain null')
+        self._check_missing_values(X)
 
         self.min_group_lumping_ = self._fit_min_group_lumping(X)
         if self.min_group_lumping_:
@@ -1193,6 +1191,18 @@ class BaseEncoder(BaseEstimator):
                     f'{type(self).__name__}. Supported values: {sorted(valid_unknown)}.'
                 )
 
+    def _check_missing_values(self, X: pd.DataFrame) -> None:
+        """Reject nulls in encoded columns with handle_missing='error'."""
+        if isinstance(self.handle_missing, dict):
+            cols = [col for col in self.cols if self.handle_missing.get(col) == 'error']
+        elif self.handle_missing == 'error':
+            cols = self.cols
+        else:
+            return
+
+        if cols and X[cols].isna().any().any():
+            raise ValueError('Columns to be encoded cannot contain null')
+
     def _check_transform_inputs(self, df: pd.DataFrame) -> None:
         # Fittedness is checked on the sklearn-standard n_features_in_ attribute, which
         # clone() never copies: a re-created encoder is unfitted by design, even when
@@ -1212,9 +1222,7 @@ class BaseEncoder(BaseEstimator):
         if missing:
             raise ValueError(f'X does not contain the columns listed in cols: {missing}')
 
-        if self.handle_missing == 'error':
-            if df[self.cols].isna().any().any():
-                raise ValueError('Columns to be encoded cannot contain null')
+        self._check_missing_values(df)
 
         # then make sure that it is the right size
         # synthetic composite columns are appended before this check, so they widen
