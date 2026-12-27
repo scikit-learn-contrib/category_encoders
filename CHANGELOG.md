@@ -25,6 +25,10 @@ Unreleased
   encoded values are preserved. Coverage originally contributed by
   @githubber-me in #605.
 
+* Fix: ``NestedCVWrapper`` keeps non-numeric target labels on the same scale
+  across folds. When a class was missing from a training fold, later classes
+  could receive smaller codes and bias the out-of-fold encodings.
+
 * Fix: ``examples/encoding_examples.py`` now fits categorical encoders and scaling
   within each cross-validation fold, preventing supervised encoders from using
   validation-fold targets during evaluation.

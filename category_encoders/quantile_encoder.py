@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.exceptions import NotFittedError
+from sklearn.preprocessing import LabelEncoder
 
 import category_encoders.utils as util
 from category_encoders.ordinal import OrdinalEncoder
@@ -338,6 +339,7 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
     """
 
     encoding_relation = util.EncodingRelation.ONE_TO_M
+    _cv_label_encoder: LabelEncoder | None = None
 
     def __init__(
         self,
@@ -433,6 +435,7 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
                 quantile=quantile,
                 m=self.m,
             )
+            enc._cv_label_encoder = self._cv_label_encoder
             enc.fit(X.copy(), y)
             encoder_list.append(enc)
             self.drop_cols += [col for col in enc.invariant_cols if col not in self.drop_cols]
@@ -451,6 +454,7 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
                     names[col] = name
                     self.feature_names_out_.append(name)
         self.encoder_list = encoder_list
+        self.lab_encoder_ = encoder_list[0].lab_encoder_ if encoder_list else None
         return self
 
     def transform(

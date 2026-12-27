@@ -961,6 +961,9 @@ class BaseEncoder(BaseEstimator):
     _VALID_HANDLE_MISSING: tuple[str, ...] | None = ('error', 'return_nan', 'value')
     _VALID_HANDLE_UNKNOWN: tuple[str, ...] | None = ('error', 'return_nan', 'value')
 
+    # Only temporary fold copies in NestedCVWrapper receive a pre-fitted vocabulary.
+    _cv_label_encoder: LabelEncoder | None = None
+
     # Subclasses that implement their own min_group_size handling (CountEncoder)
     # set this to False to opt out of the base-level lumping hooks.
     _min_group_hooks_enabled: bool = True
@@ -1101,8 +1104,13 @@ class BaseEncoder(BaseEstimator):
 
         if self.__sklearn_tags__().target_tags.required:
             if not is_numeric_dtype(y):
-                self.lab_encoder_ = LabelEncoder()
-                y = pd.Series(self.lab_encoder_.fit_transform(y), index=y.index)
+                if self._cv_label_encoder is None:
+                    self.lab_encoder_ = LabelEncoder()
+                    codes = self.lab_encoder_.fit_transform(y)
+                else:
+                    self.lab_encoder_ = self._cv_label_encoder
+                    codes = self.lab_encoder_.transform(y)
+                y = pd.Series(codes, index=y.index)
             else:
                 self.lab_encoder_ = None
 
