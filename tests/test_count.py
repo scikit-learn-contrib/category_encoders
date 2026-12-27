@@ -180,6 +180,23 @@ class TestCountEncoder(TestCase):
         self.assertTrue(out['na_categorical'].unique().shape == (4,))
         self.assertTrue(out['na_categorical'].isna().sum() == 3)
 
+    def test_handle_missing_error_dict_fit(self):
+        """Reject missing values in a column marked as required during fit."""
+        X = pd.DataFrame({'city': ['Delhi', None], 'airline': ['A', 'B']})
+        enc = encoders.CountEncoder(handle_missing={'city': 'error'})
+
+        with self.assertRaisesRegex(ValueError, 'cannot contain null'):
+            enc.fit(X)
+
+    def test_handle_missing_error_dict_transform(self):
+        """Only the column configured with 'error' must be complete."""
+        X = pd.DataFrame({'city': ['Delhi', 'Jaipur'], 'airline': ['A', None]})
+        enc = encoders.CountEncoder(handle_missing={'city': 'error'}).fit(X)
+
+        self.assertEqual(enc.transform(X).loc[1, 'airline'], 1)
+        with self.assertRaisesRegex(ValueError, 'cannot contain null'):
+            enc.transform(X.assign(city=['Delhi', None]))
+
     def test_count_handle_unknown_string(self):
         """Test the handle_unknown string  on 'none' and 'na_categorical'.
 
