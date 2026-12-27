@@ -285,6 +285,11 @@ Unreleased
   could also be rounded to the same label. Encodings of such columns change in batches
   with missing values; models trained on them should be refitted.
 
+* Fix: ``BinaryEncoder``, ``GrayEncoder`` and ``BaseNEncoder`` no longer count
+  the reserved missing-value code as a category when ``handle_missing`` is
+  ``'return_nan'`` or ``'error'``. It could add an output column that was always
+  zero, for example three columns instead of two for three categories.
+
 v.2.13.0
 =
 * Fix: ``TargetEncoder`` rejects non-positive ``smoothing`` values during
