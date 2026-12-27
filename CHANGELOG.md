@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``CatBoostEncoder`` and ``LeaveOneOutEncoder`` no longer raise ``TypeError``
+  on pandas 3 when none of the categories in a nullable integer or boolean column
+  were seen in ``fit``, for example when predicting a single row with a new ID. The
+  encoded columns are now always ``float64``, as in the other target encoders.
 * Fix: missing datetime, timedelta and period values are no longer encoded as an
   unknown category when every value in the transformed batch is missing, for
   example when a single row is scored. ``CountEncoder``, ``OrdinalEncoder`` and
