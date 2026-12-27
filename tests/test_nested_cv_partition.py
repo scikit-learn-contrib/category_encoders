@@ -176,3 +176,23 @@ def test_rejects_feature_kept_only_by_full_fit():
 
     with pytest.raises(ValueError, match='same features'):
         wrapper.fit_transform(X, [0, 0, 0, 1, 0, 1, 1, 1])
+
+
+@pytest.mark.parametrize(
+    ('labels', 'expected'),
+    [
+        (['no', 'yes'], [1.0, 0.0]),
+        (['a', 'b', 'c'], [1.5, 1.0, 0.5]),
+    ],
+)
+def test_grouped_folds_keep_target_codes(labels, expected):
+    """A class keeps its code when an earlier class is absent from a training fold."""
+    y = np.repeat(labels, 2)
+    X = pd.DataFrame({'cat': ['x'] * len(y)})
+    wrapper = NestedCVWrapper(LeaveOneOutEncoder(), cv=GroupKFold(n_splits=len(labels)))
+
+    oof = wrapper.fit_transform(X, y, groups=y)
+
+    # Each held-out group gets the mean of the other groups' codes.
+    np.testing.assert_allclose(oof['cat'], np.repeat(expected, 2))
+    np.testing.assert_allclose(wrapper.transform(X)['cat'], np.mean(expected))

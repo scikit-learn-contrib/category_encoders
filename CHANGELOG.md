@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``NestedCVWrapper`` keeps non-numeric target labels on the same scale
+  across folds. When a class was missing from a training fold, later classes
+  could receive smaller codes and bias the out-of-fold encodings.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact

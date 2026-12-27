@@ -1075,8 +1075,10 @@ class BaseEncoder(BaseEstimator):
 
         if self.__sklearn_tags__().target_tags.required:
             if not is_numeric_dtype(y):
-                self.lab_encoder_ = LabelEncoder()
-                y = pd.Series(self.lab_encoder_.fit_transform(y), index=y.index)
+                self.lab_encoder_ = kwargs.pop('_label_encoder', None)
+                if self.lab_encoder_ is None:
+                    self.lab_encoder_ = LabelEncoder().fit(y)
+                y = pd.Series(self.lab_encoder_.transform(y), index=y.index)
             else:
                 self.lab_encoder_ = None
 

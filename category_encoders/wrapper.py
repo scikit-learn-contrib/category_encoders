@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.model_selection import KFold, StratifiedKFold
+from sklearn.preprocessing import LabelEncoder
 from sklearn.utils.multiclass import type_of_target
 
 import category_encoders as encoders
@@ -351,6 +352,14 @@ class NestedCVWrapper(BaseEstimator, TransformerMixin):
                 )
             held_out[test] = False
 
+        # Share only the label vocabulary. A fold missing a class would otherwise
+        # renumber the remaining classes before computing its target statistics.
+        fold_params = {}
+        if isinstance(
+            self.feature_encoder, utils.SupervisedTransformerMixin
+        ) and not pd.api.types.is_numeric_dtype(y):
+            fold_params['_label_encoder'] = LabelEncoder().fit(y)
+
         # Get out-of-fold encoding for the training data
         folds = []
         fold_columns = []
@@ -361,7 +370,7 @@ class NestedCVWrapper(BaseEstimator, TransformerMixin):
 
         for trn_idx, oof_idx in splits:
             feature_encoder = copy.deepcopy(self.feature_encoder)
-            feature_encoder.fit(X.iloc[trn_idx], y.iloc[trn_idx])
+            feature_encoder.fit(X.iloc[trn_idx], y.iloc[trn_idx], **fold_params)
             fold_out = feature_encoder.transform(X.iloc[oof_idx])
             order[np.asarray(oof_idx)] = np.arange(row_cursor, row_cursor + len(oof_idx))
             row_cursor += len(fold_out)
