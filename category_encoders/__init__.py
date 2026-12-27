@@ -72,3 +72,4 @@ __all__ = [
     'SummaryEncoder',
     'RankHotEncoder',
 ]
+
