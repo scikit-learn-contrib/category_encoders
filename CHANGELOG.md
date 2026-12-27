@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: ``TargetEncoder`` with a dataframe ``hierarchy`` now restricts hierarchy
+  rows to ``X.index`` before fitting. Extra rows (such as held-out rows from a
+  full dataset during cross-validation) previously leaked into alias and
+  constant-level checks and into multi-level parent-prior averages.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact

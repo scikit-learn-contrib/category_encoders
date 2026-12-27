@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 from category_encoders.datasets import load_compass, load_postcodes
 from sklearn.compose import ColumnTransformer
+from sklearn.model_selection import StratifiedKFold
 
 import tests.helpers as th
 
@@ -553,6 +554,338 @@ class TestTargetEncoder(TestCase):
             X_shifted, y_shifted
         )
         np.testing.assert_allclose(result['c'].to_numpy(), expected['c'].to_numpy())
+
+    def test_hierarchy_columnwise_extra_rows_alias_level(self):
+        """Extra hierarchy rows must not prevent skipping a 1-to-1 alias level on X."""
+        X = pd.DataFrame({'c': list('aabbccdd')})
+        y = pd.Series([0, 0, 0, 1, 1, 0, 1, 1])
+        hierarchy = pd.DataFrame({'HIER_c_1': list('AABBCCDDDD')})
+        params = {'cols': ['c'], 'min_samples_leaf': 2, 'smoothing': 1}
+
+        expected = encoders.TargetEncoder(hierarchy=hierarchy.loc[X.index], **params).fit_transform(
+            X, y
+        )
+        no_hierarchy = encoders.TargetEncoder(**params).fit_transform(X, y)
+        pd.testing.assert_frame_equal(expected, no_hierarchy)
+
+        result = encoders.TargetEncoder(hierarchy=hierarchy, **params).fit_transform(X, y)
+        pd.testing.assert_frame_equal(result, expected)
+
+    def test_hierarchy_columnwise_extra_rows_postcodes_cv(self):
+        """Passing the full postcodes hierarchy to a CV fold must match slicing to X.index."""
+        X_pc, y_pc = load_postcodes('binary')
+        hier_cols = ['HIER_postcode_1', 'HIER_postcode_2', 'HIER_postcode_3', 'HIER_postcode_4']
+        pc_params = {'cols': ['postcode'], 'smoothing': 2, 'min_samples_leaf': 2}
+        for fold, (train_idx, _) in enumerate(StratifiedKFold(n_splits=5).split(X_pc, y_pc)):
+            with self.subTest(fold=fold):
+                X_tr = X_pc.iloc[train_idx][['postcode']]
+                y_tr = y_pc.iloc[train_idx]
+                res_full = encoders.TargetEncoder(
+                    hierarchy=X_pc[hier_cols], **pc_params
+                ).fit_transform(X_tr, y_tr)
+                res_sub = encoders.TargetEncoder(
+                    hierarchy=X_pc.loc[X_tr.index, hier_cols], **pc_params
+                ).fit_transform(X_tr, y_tr)
+                pd.testing.assert_frame_equal(res_full, res_sub)
+
+    def test_hierarchy_columnwise_extra_rows_constant_level(self):
+        """A level constant on X must still be skipped when held-out hierarchy rows vary."""
+        X = pd.DataFrame({'c': list('aabbccdd')})
+        y = pd.Series([0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0])
+        hierarchy = pd.DataFrame(
+            {
+                'HIER_c_1': ['N', 'N', 'N', 'N', 'S', 'S', 'S', 'S', 'N', 'S'],
+                'HIER_c_2': ['ALL'] * 8 + ['OTHER', 'OTHER'],
+            }
+        )
+        params = {'cols': ['c'], 'min_samples_leaf': 2, 'smoothing': 1}
+
+        expected = encoders.TargetEncoder(hierarchy=hierarchy.loc[X.index], **params).fit_transform(
+            X, y
+        )
+        without_constant = encoders.TargetEncoder(
+            hierarchy=hierarchy.loc[X.index, ['HIER_c_1']], **params
+        ).fit_transform(X, y)
+        pd.testing.assert_frame_equal(expected, without_constant)
+
+        result = encoders.TargetEncoder(hierarchy=hierarchy, **params).fit_transform(X, y)
+        pd.testing.assert_frame_equal(result, expected)
+
+    def test_hierarchy_columnwise_extra_rows_multilevel_no_leakage(self):
+        """Held-out hierarchy rows must not leak into multi-level parent-prior averages."""
+        X = pd.DataFrame({'c': ['a', 'a', 'b', 'b', 'c', 'd', 'e', 'e', 'f', 'f', 'g', 'h']})
+        y = pd.Series([0.0] * 6 + [10.0] * 6)
+        hierarchy = pd.DataFrame(
+            {
+                'HIER_c_1': ['P1'] * 6 + ['P2'] * 6 + ['P2'] * 6,
+                'HIER_c_2': ['M1'] * 4 + ['M2'] * 2 + ['M3'] * 4 + ['M4'] * 2 + ['M1'] * 6,
+            }
+        )
+        params = {'cols': ['c'], 'min_samples_leaf': 2, 'smoothing': 1}
+
+        expected = encoders.TargetEncoder(hierarchy=hierarchy.loc[X.index], **params).fit_transform(
+            X, y
+        )
+        result = encoders.TargetEncoder(hierarchy=hierarchy, **params).fit_transform(X, y)
+        pd.testing.assert_frame_equal(result, expected)
+
+    def test_hierarchy_columnwise_reordered_extra_rows_and_duplicate_index(self):
+        """Reordered extra hierarchy rows align by label and duplicate indices still fit."""
+        X = pd.DataFrame({'c': list('aabbccdd')}, index=pd.Index(range(10, 18)))
+        y = pd.Series([0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0], index=X.index)
+        hierarchy = pd.DataFrame(
+            {
+                'HIER_c_1': ['N', 'N', 'N', 'N', 'S', 'S', 'S', 'S', 'N', 'S'],
+                'HIER_c_2': list('AABBCCDDDD'),
+            },
+            index=pd.Index(range(10, 20)),
+        )
+        params = {'cols': ['c'], 'min_samples_leaf': 2, 'smoothing': 1}
+
+        with self.subTest(case='reordered_extra_rows'):
+            expected = encoders.TargetEncoder(
+                hierarchy=hierarchy.loc[X.index], **params
+            ).fit_transform(X, y)
+            reordered = encoders.TargetEncoder(
+                hierarchy=hierarchy.iloc[::-1], **params
+            ).fit_transform(X, y)
+            pd.testing.assert_frame_equal(reordered, expected)
+
+        with self.subTest(case='identical_duplicate_index'):
+            dup_index = pd.Index([0, 0, 1, 1, 2, 2, 3, 3])
+            X_dup = pd.DataFrame({'c': ['a', 'a', 'b', 'b', 'c', 'c', 'd', 'd']}, index=dup_index)
+            y_dup = pd.Series([1.0, 2.0, 3.0, 4.0, 10.0, 11.0, 12.0, 13.0], index=dup_index)
+            hier_dup = pd.DataFrame(
+                {'HIER_c_1': ['P', 'P', 'P', 'P', 'Q', 'Q', 'Q', 'Q']}, index=dup_index
+            )
+            res_dup = encoders.TargetEncoder(hierarchy=hier_dup, **params).fit_transform(
+                X_dup, y_dup
+            )
+            res_unique = encoders.TargetEncoder(
+                hierarchy=hier_dup.reset_index(drop=True), **params
+            ).fit_transform(X_dup.reset_index(drop=True), y_dup.reset_index(drop=True))
+            np.testing.assert_allclose(res_dup['c'].to_numpy(), res_unique['c'].to_numpy())
+
+    def test_hierarchy_columnwise_boolean_and_categorical_indices(self):
+        """Boolean, duplicate Categorical, and overlapping Interval indices align by label."""
+        params = {'cols': ['c'], 'min_samples_leaf': 2, 'smoothing': 1}
+
+        for dtype in (bool, 'boolean', object):
+            with self.subTest(case='boolean_subset', dtype=dtype):
+                X_bool = pd.DataFrame({'c': ['a']}, index=pd.Index([True], dtype=dtype))
+                y_bool = pd.Series([1.0], index=X_bool.index)
+                hier_bool = pd.DataFrame(
+                    {'HIER_c_1': ['P1', 'P2']}, index=pd.Index([True, False], dtype=dtype)
+                )
+                result = encoders.TargetEncoder(hierarchy=hier_bool, **params).fit_transform(
+                    X_bool, y_bool
+                )
+                np.testing.assert_allclose(result['c'].to_numpy(), [1.0])
+
+            with self.subTest(case='boolean_reordered', dtype=dtype):
+                X_bool = pd.DataFrame({'c': ['a', 'b']}, index=pd.Index([False, True], dtype=dtype))
+                y_bool = pd.Series([0.0, 10.0], index=X_bool.index)
+                hier_bool = pd.DataFrame(
+                    {'HIER_c_1': ['P_true', 'P_false']},
+                    index=pd.Index([True, False], dtype=dtype),
+                )
+                result = encoders.TargetEncoder(hierarchy=hier_bool, **params).fit_transform(
+                    X_bool, y_bool
+                )
+                expected = encoders.TargetEncoder(
+                    hierarchy=pd.DataFrame({'HIER_c_1': ['P_false', 'P_true']}, index=X_bool.index),
+                    **params,
+                ).fit_transform(X_bool, y_bool)
+                pd.testing.assert_frame_equal(result, expected)
+
+        with self.subTest(case='duplicate_categorical_extra_category'):
+            x_idx = pd.CategoricalIndex(
+                ['a', 'a', 'b', 'b', 'c', 'c', 'd', 'd'], categories=list('abcd')
+            )
+            h_idx = pd.CategoricalIndex(
+                ['a', 'a', 'b', 'b', 'c', 'c', 'd', 'd'], categories=list('abcde')
+            )
+            X_cat = pd.DataFrame({'c': ['a', 'a', 'b', 'b', 'c', 'c', 'd', 'd']}, index=x_idx)
+            y_cat = pd.Series([1.0, 2.0, 3.0, 4.0, 10.0, 11.0, 12.0, 13.0], index=x_idx)
+            hier_cat = pd.DataFrame(
+                {'HIER_c_1': ['P', 'P', 'P', 'P', 'Q', 'Q', 'Q', 'Q']}, index=h_idx
+            )
+            result = encoders.TargetEncoder(hierarchy=hier_cat, **params).fit_transform(
+                X_cat, y_cat
+            )
+            expected = encoders.TargetEncoder(
+                hierarchy=hier_cat.reset_index(drop=True), **params
+            ).fit_transform(X_cat.reset_index(drop=True), y_cat.reset_index(drop=True))
+            np.testing.assert_allclose(result['c'].to_numpy(), expected['c'].to_numpy())
+
+        with self.subTest(case='overlapping_interval_index'):
+            x_idx = pd.IntervalIndex.from_tuples([(0, 2), (1, 3), (2, 4), (3, 5)])
+            h_idx = pd.IntervalIndex.from_tuples([(3, 5), (2, 4), (1, 3), (0, 2), (4, 6)])
+            X_iv = pd.DataFrame({'c': ['a', 'a', 'b', 'b']}, index=x_idx)
+            y_iv = pd.Series([0.0, 1.0, 10.0, 11.0], index=x_idx)
+            hier_iv = pd.DataFrame({'HIER_c_1': ['Q', 'Q', 'P', 'P', 'EXTRA']}, index=h_idx)
+            result = encoders.TargetEncoder(hierarchy=hier_iv, **params).fit_transform(X_iv, y_iv)
+            expected = encoders.TargetEncoder(
+                hierarchy=pd.DataFrame({'HIER_c_1': ['P', 'P', 'Q', 'Q']}, index=x_idx),
+                **params,
+            ).fit_transform(X_iv, y_iv)
+            pd.testing.assert_frame_equal(result, expected)
+
+        with self.subTest(case='cross_dtype_int_vs_categorical_bool_dup'):
+            x_idx = pd.Index([0, 0, 1, 1], dtype='int64')
+            h_idx = pd.CategoricalIndex([False, False, True, True])
+            X_cb = pd.DataFrame({'c': ['a', 'b', 'c', 'd']}, index=x_idx)
+            y_cb = pd.Series([0.0, 1.0, 10.0, 11.0], index=x_idx)
+            hier_cb = pd.DataFrame({'HIER_c_1': ['P', 'P', 'Q', 'Q']}, index=h_idx)
+            result = encoders.TargetEncoder(hierarchy=hier_cb, **params).fit_transform(X_cb, y_cb)
+            expected = encoders.TargetEncoder(
+                hierarchy=hier_cb.reset_index(drop=True), **params
+            ).fit_transform(X_cb.reset_index(drop=True), y_cb.reset_index(drop=True))
+            np.testing.assert_allclose(result['c'].to_numpy(), expected['c'].to_numpy())
+
+        with self.subTest(case='categorical_datetime_vs_dup_extra_datetime'):
+            dates = pd.date_range('2024-01-01', periods=8)
+            x_idx = pd.CategoricalIndex(dates)
+            h_idx = dates.append(pd.DatetimeIndex(['2024-01-09', '2024-01-09']))
+            X_dt = pd.DataFrame({'c': ['a', 'a', 'b', 'b', 'c', 'c', 'd', 'd']}, index=x_idx)
+            y_dt = pd.Series([0.0, 0.0, 1.0, 1.0, 10.0, 10.0, 11.0, 11.0], index=x_idx)
+            hier_dt = pd.DataFrame(
+                {'HIER_c_1': ['P', 'P', 'P', 'P', 'Q', 'Q', 'Q', 'Q', 'R', 'R']}, index=h_idx
+            )
+            result = encoders.TargetEncoder(hierarchy=hier_dt, **params).fit_transform(X_dt, y_dt)
+            expected = encoders.TargetEncoder(
+                hierarchy=hier_dt.iloc[:8].reset_index(drop=True), **params
+            ).fit_transform(X_dt.reset_index(drop=True), y_dt.reset_index(drop=True))
+            np.testing.assert_allclose(result['c'].to_numpy(), expected['c'].to_numpy())
+
+        with self.subTest(case='int_vs_nullable_boolean_extra_na'):
+            x_idx = pd.Index([0, 1], dtype='int64')
+            h_idx = pd.Index([False, True, pd.NA], dtype='boolean')
+            X_nb = pd.DataFrame({'c': ['a', 'b']}, index=x_idx)
+            y_nb = pd.Series([0.0, 10.0], index=x_idx)
+            hier_nb = pd.DataFrame({'HIER_c_1': ['A', 'B', 'B']}, index=h_idx)
+            result = encoders.TargetEncoder(hierarchy=hier_nb, **params).fit_transform(X_nb, y_nb)
+            expected = encoders.TargetEncoder(**params).fit_transform(X_nb, y_nb)
+            pd.testing.assert_frame_equal(result, expected)
+
+        with self.subTest(case='multiindex_swapped_and_disjoint_names'):
+            x_idx = pd.MultiIndex.from_tuples(
+                [(0, 0), (0, 1), (0, 2), (1, 1)], names=['a', 'b']
+            )
+            X_mi = pd.DataFrame({'c': ['a', 'b', 'c', 'd']}, index=x_idx)
+            y_mi = pd.Series([0.0, 1.0, 10.0, 11.0], index=x_idx)
+            expected = encoders.TargetEncoder(
+                hierarchy=pd.DataFrame({'HIER_c_1': ['P1', 'P1', 'P2', 'P2']}, index=x_idx),
+                **params,
+            ).fit_transform(X_mi, y_mi)
+            for h_names in (['b', 'a'], ['x', 'y'], [None, None], [None, 'b']):
+                h_idx = pd.MultiIndex.from_tuples(
+                    [(0, 0), (0, 1), (0, 2), (1, 1), (1, 0), (2, 0)], names=h_names
+                )
+                hier_mi = pd.DataFrame(
+                    {'HIER_c_1': ['P1', 'P1', 'P2', 'P2', 'BAD1', 'BAD2']}, index=h_idx
+                )
+                result = encoders.TargetEncoder(hierarchy=hier_mi, **params).fit_transform(
+                    X_mi, y_mi
+                )
+                pd.testing.assert_frame_equal(result, expected)
+
+        with self.subTest(case='bool_vs_nullable_int_and_uint64_vs_int64_na'):
+            X_b = pd.DataFrame({'c': ['a', 'b']}, index=pd.Index([False, True], dtype=bool))
+            y_b = pd.Series([0.0, 10.0], index=X_b.index)
+            hier_i = pd.DataFrame(
+                {'HIER_c_1': ['A', 'B', 'B']}, index=pd.Index([0, 1, pd.NA], dtype='Int64')
+            )
+            res_b = encoders.TargetEncoder(hierarchy=hier_i, **params).fit_transform(X_b, y_b)
+            exp_b = encoders.TargetEncoder(**params).fit_transform(X_b, y_b)
+            pd.testing.assert_frame_equal(res_b, exp_b)
+
+            X_u = pd.DataFrame(
+                {'c': ['a', 'a', 'b', 'b', 'c', 'c', 'd', 'd']},
+                index=pd.Index(range(8), dtype='uint64'),
+            )
+            y_u = pd.Series([0.0, 0.0, 1.0, 1.0, 10.0, 10.0, 11.0, 11.0], index=X_u.index)
+            hier_u = pd.DataFrame(
+                {'HIER_c_1': ['P'] * 4 + ['Q'] * 4 + ['R', 'R']},
+                index=pd.Index(list(range(8)) + [8, pd.NA], dtype='Int64'),
+            )
+            res_u = encoders.TargetEncoder(hierarchy=hier_u, **params).fit_transform(X_u, y_u)
+            exp_u = encoders.TargetEncoder(
+                hierarchy=hier_u.iloc[:8].set_axis(X_u.index), **params
+            ).fit_transform(X_u, y_u)
+            pd.testing.assert_frame_equal(res_u, exp_u)
+
+        with self.subTest(case='signed_unsigned_64_above_2_53_and_identity_join'):
+            x_mi = pd.MultiIndex.from_arrays(
+                [pd.Index([2**53 + i for i in range(4)], dtype='UInt64'), ['g0', 'g0', 'g1', 'g1']],
+                names=['k', 'g'],
+            )
+            h_mi = pd.MultiIndex.from_arrays(
+                [
+                    pd.Index([2**53 + i for i in range(4)] + [-1, -1], dtype='int64'),
+                    ['g0', 'g0', 'g1', 'g1', 'g2', 'g2'],
+                ],
+                names=['k', 'g'],
+            )
+            X_64 = pd.DataFrame({'c': ['a', 'b', 'c', 'd']}, index=x_mi)
+            y_64 = pd.Series([0.0, 1.0, 10.0, 11.0], index=x_mi)
+            hier_64 = pd.DataFrame({'HIER_c_1': ['P1', 'P2', 'P1', 'P2', 'X', 'X']}, index=h_mi)
+            res_64 = encoders.TargetEncoder(hierarchy=hier_64, **params).fit_transform(X_64, y_64)
+            exp_64 = encoders.TargetEncoder(
+                hierarchy=hier_64.iloc[:4].set_axis(x_mi), **params
+            ).fit_transform(X_64, y_64)
+            pd.testing.assert_frame_equal(res_64, exp_64)
+
+            X_b2 = pd.DataFrame({'c': ['a', 'b']}, index=pd.Index([False, True], dtype=bool))
+            y_b2 = pd.Series([0.0, 10.0], index=X_b2.index)
+            hier_b2 = pd.DataFrame(
+                {'HIER_c_1': ['A', 'B', 'B', 'B']},
+                index=pd.Index([0, 1, pd.NA, pd.NA], dtype='Int64'),
+            )
+            res_b2 = encoders.TargetEncoder(hierarchy=hier_b2, **params).fit_transform(X_b2, y_b2)
+            exp_b2 = encoders.TargetEncoder(**params).fit_transform(X_b2, y_b2)
+            pd.testing.assert_frame_equal(res_b2, exp_b2)
+
+        with self.subTest(case='float_vs_int64_and_monotonic_multiindex_with_nan'):
+            x_f = pd.Index([float(2**53 + 2 * i) for i in range(4)], dtype='float64')
+            h_i = pd.Index(
+                [2**53, 2**53 + 1, 2**53 + 2, 2**53 + 4, 2**53 + 6, -1, -1], dtype='int64'
+            )
+            X_f = pd.DataFrame({'c': ['a', 'b', 'c', 'd']}, index=x_f)
+            y_f = pd.Series([0.0, 1.0, 10.0, 11.0], index=x_f)
+            hier_f = pd.DataFrame(
+                {'HIER_c_1': ['P1', 'EXTRA', 'P2', 'P1', 'P2', 'EX', 'EX']}, index=h_i
+            )
+            res_f = encoders.TargetEncoder(hierarchy=hier_f, **params).fit_transform(X_f, y_f)
+            exp_f = encoders.TargetEncoder(
+                hierarchy=hier_f.iloc[[0, 2, 3, 4]].set_axis(x_f), **params
+            ).fit_transform(X_f, y_f)
+            pd.testing.assert_frame_equal(res_f, exp_f)
+
+            x_mi = pd.MultiIndex.from_arrays(
+                [
+                    pd.Index(range(8), dtype='int64'),
+                    pd.Index(range(100, 108), dtype='uint64'),
+                    pd.Index([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, np.nan], dtype='float64'),
+                ]
+            )
+            h_mi = pd.MultiIndex.from_arrays(
+                [
+                    pd.Index(list(range(8)) + [8, 8], dtype='int64'),
+                    pd.Index(list(range(100, 108)) + [108, 108], dtype='uint64'),
+                    pd.Index([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, np.nan, 8.0, 8.0], dtype='float64'),
+                ]
+            )
+            X_mn = pd.DataFrame({'c': ['a', 'a', 'b', 'b', 'c', 'c', 'd', 'd']}, index=x_mi)
+            y_mn = pd.Series([0.0, 0.0, 1.0, 1.0, 10.0, 10.0, 11.0, 11.0], index=x_mi)
+            hier_mn = pd.DataFrame(
+                {'HIER_c_1': ['P'] * 4 + ['Q'] * 4 + ['R', 'R']}, index=h_mi
+            )
+            res_mn = encoders.TargetEncoder(hierarchy=hier_mn, **params).fit_transform(X_mn, y_mn)
+            exp_mn = encoders.TargetEncoder(
+                hierarchy=hier_mn.iloc[:8], **params
+            ).fit_transform(X_mn, y_mn)
+            pd.testing.assert_frame_equal(res_mn, exp_mn)
 
     def test_hierarchy_mapping_no_cols(self):
         """Test that an error is raised when the hierarchy is given but no columns to encode."""

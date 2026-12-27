@@ -246,6 +246,8 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
                     'The hierarchy dataframe has no rows for some of the index labels of X. '
                     'Its rows are matched to the rows of X by index.'
                 )
+            if not X_hier.index.equals(X.index):
+                X_hier = self._align_hierarchy_to_index(X_hier, X.index)
 
         if isinstance(inverted_hierarchy, (dict, pd.DataFrame)):
             enc_hier = OrdinalEncoder(
@@ -268,6 +270,61 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
             )
         else:
             self.mapping = self.fit_target_encoding(X_ordinal, y)
+
+    @classmethod
+    def _align_hierarchy_to_index(cls, X_hier: pd.DataFrame, index: pd.Index) -> pd.DataFrame:
+        if len(index) == 0:
+            return X_hier.iloc[:0].set_axis(index)
+
+        if (
+            X_hier.index.is_unique
+            and type(X_hier.index) is type(index)
+            and X_hier.index.dtype == index.dtype
+            and not isinstance(
+                X_hier.index, (pd.MultiIndex, pd.CategoricalIndex, pd.IntervalIndex)
+            )
+        ):
+            indexer = X_hier.index.get_indexer(index)
+            if (indexer != -1).all():
+                return X_hier.take(indexer).set_axis(index)
+
+        na_sentinel = object()
+
+        def _key(val: object) -> object:
+            if isinstance(val, tuple):
+                return tuple(_key(v) for v in val)
+            if val is None or val is pd.NA or val is pd.NaT:
+                return na_sentinel
+            if isinstance(val, (float, np.floating)) and np.isnan(val):
+                return na_sentinel
+            return val
+
+        def _index_keys(idx: pd.Index) -> list[object]:
+            if isinstance(idx, pd.MultiIndex):
+                level_vals = [[_key(v) for v in lvl.tolist()] for lvl in idx.levels]
+                return [
+                    tuple(
+                        na_sentinel if c < 0 else vals[c]
+                        for vals, c in zip(level_vals, codes, strict=True)
+                    )
+                    for codes in zip(*idx.codes, strict=True)
+                ]
+            return [_key(v) for v in idx.tolist()]
+
+        x_keys = _index_keys(index)
+        x_set = set(x_keys)
+        matched_positions: list[int] = []
+        pos_by_key: dict[object, int | None] = {}
+        for pos, key in enumerate(_index_keys(X_hier.index)):
+            if key in x_set:
+                matched_positions.append(pos)
+                pos_by_key[key] = None if key in pos_by_key else pos
+
+        if len(pos_by_key) < len(x_set):
+            return X_hier
+        if all(pos is not None for pos in pos_by_key.values()):
+            return X_hier.take([pos_by_key[k] for k in x_keys]).set_axis(index)
+        return X_hier.take(matched_positions)
 
     def fit_target_encoding(self, X: util.X_type, y: util.y_type) -> dict[str, np.ndarray]:
         """Fit the target encoding mapping.
