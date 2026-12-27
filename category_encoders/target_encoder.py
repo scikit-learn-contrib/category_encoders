@@ -248,11 +248,25 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
                 )
             if not X_hier.index.equals(X.index):
                 if not X_hier.index.is_unique:
-                    X_hier = X_hier.iloc[X_hier.index.isin(X.index)]
-                if X_hier.index.is_unique:
-                    indexer = X_hier.index.get_indexer_for(X.index)
-                    if (indexer != -1).all():
-                        X_hier = X_hier.take(indexer)
+                    _, _, ridx = X.index.unique().join(
+                        X_hier.index, how='left', sort=False, return_indexers=True
+                    )
+                    if ridx is not None:
+                        valid = ridx[ridx >= 0]
+                        if len(valid) > 0:
+                            keep = np.zeros(len(X_hier), dtype=bool)
+                            keep[valid] = True
+                            X_hier = X_hier.iloc[keep]
+                if X_hier.index.is_unique and not X_hier.index.equals(X.index):
+                    _, lidx, ridx = X.index.join(
+                        X_hier.index, how='left', sort=False, return_indexers=True
+                    )
+                    if ridx is not None and len(ridx) == len(X.index) and (ridx != -1).all():
+                        if lidx is not None:
+                            order = np.empty(len(X.index), dtype=np.intp)
+                            order[lidx] = ridx
+                            ridx = order
+                        X_hier = X_hier.take(ridx)
 
         if isinstance(inverted_hierarchy, (dict, pd.DataFrame)):
             enc_hier = OrdinalEncoder(

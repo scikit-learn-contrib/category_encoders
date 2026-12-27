@@ -731,6 +731,43 @@ class TestTargetEncoder(TestCase):
             ).fit_transform(X_iv, y_iv)
             pd.testing.assert_frame_equal(result, expected)
 
+        with self.subTest(case='cross_dtype_int_vs_categorical_bool_dup'):
+            x_idx = pd.Index([0, 0, 1, 1], dtype='int64')
+            h_idx = pd.CategoricalIndex([False, False, True, True])
+            X_cb = pd.DataFrame({'c': ['a', 'b', 'c', 'd']}, index=x_idx)
+            y_cb = pd.Series([0.0, 1.0, 10.0, 11.0], index=x_idx)
+            hier_cb = pd.DataFrame({'HIER_c_1': ['P', 'P', 'Q', 'Q']}, index=h_idx)
+            result = encoders.TargetEncoder(hierarchy=hier_cb, **params).fit_transform(X_cb, y_cb)
+            expected = encoders.TargetEncoder(
+                hierarchy=hier_cb.reset_index(drop=True), **params
+            ).fit_transform(X_cb.reset_index(drop=True), y_cb.reset_index(drop=True))
+            np.testing.assert_allclose(result['c'].to_numpy(), expected['c'].to_numpy())
+
+        with self.subTest(case='categorical_datetime_vs_dup_extra_datetime'):
+            dates = pd.date_range('2024-01-01', periods=8)
+            x_idx = pd.CategoricalIndex(dates)
+            h_idx = dates.append(pd.DatetimeIndex(['2024-01-09', '2024-01-09']))
+            X_dt = pd.DataFrame({'c': ['a', 'a', 'b', 'b', 'c', 'c', 'd', 'd']}, index=x_idx)
+            y_dt = pd.Series([0.0, 0.0, 1.0, 1.0, 10.0, 10.0, 11.0, 11.0], index=x_idx)
+            hier_dt = pd.DataFrame(
+                {'HIER_c_1': ['P', 'P', 'P', 'P', 'Q', 'Q', 'Q', 'Q', 'R', 'R']}, index=h_idx
+            )
+            result = encoders.TargetEncoder(hierarchy=hier_dt, **params).fit_transform(X_dt, y_dt)
+            expected = encoders.TargetEncoder(
+                hierarchy=hier_dt.iloc[:8].reset_index(drop=True), **params
+            ).fit_transform(X_dt.reset_index(drop=True), y_dt.reset_index(drop=True))
+            np.testing.assert_allclose(result['c'].to_numpy(), expected['c'].to_numpy())
+
+        with self.subTest(case='int_vs_nullable_boolean_extra_na'):
+            x_idx = pd.Index([0, 1], dtype='int64')
+            h_idx = pd.Index([False, True, pd.NA], dtype='boolean')
+            X_nb = pd.DataFrame({'c': ['a', 'b']}, index=x_idx)
+            y_nb = pd.Series([0.0, 10.0], index=x_idx)
+            hier_nb = pd.DataFrame({'HIER_c_1': ['A', 'B', 'B']}, index=h_idx)
+            result = encoders.TargetEncoder(hierarchy=hier_nb, **params).fit_transform(X_nb, y_nb)
+            expected = encoders.TargetEncoder(**params).fit_transform(X_nb, y_nb)
+            pd.testing.assert_frame_equal(result, expected)
+
     def test_hierarchy_mapping_no_cols(self):
         """Test that an error is raised when the hierarchy is given but no columns to encode."""
         hierarchical_map = {'Compass': {'N': ('N', 'NE'), 'S': ('S', 'SE'), 'W': 'W'}}
