@@ -5,6 +5,19 @@ Unreleased
   on pandas 3 when none of the categories in a nullable integer or boolean column
   were seen in ``fit``, for example when predicting a single row with a new ID. The
   encoded columns are now always ``float64``, as in the other target encoders.
+* Fix: missing datetime, timedelta and period values are no longer encoded as an
+  unknown category when every value in the transformed batch is missing, for
+  example when a single row is scored. ``CountEncoder``, ``OrdinalEncoder`` and
+  the encoders that use it returned a different encoding than for the same row in
+  a larger batch, and ``handle_unknown='error'`` raised.
+* Fix: the ``independent`` model of ``JamesSteinEncoder`` (the default) now shrinks
+  categories with a single observation, or with a few equal ones. Their variance
+  was taken as 0, so they were encoded as their own target. The variance within
+  the categories is now pooled, and the variance between the categories gives less
+  weight to rare ones. Before, many rare categories could hide the differences
+  between the frequent ones. The fitted output values change for every user of the
+  default model.
+
 
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
@@ -55,6 +68,8 @@ Unreleased
 * Fix: ``PolynomialWrapper`` now works with ``SummaryEncoder`` and with encoders
   that use ``composite_cols``. It selected the encoded columns by their input
   names, which these encoders don't keep, and raised a ``KeyError``.
+* Fix: ``PolynomialWrapper`` passes columns that were not present at fit time
+  through unchanged again. They were encoded like features, once per class.
 * Fix: ``JamesSteinEncoder(model='binary')`` now always finds the spread of the
   log-odds ratios between categories. The search could stop at its starting
   point, mostly with many categories. Every category was then encoded close to
