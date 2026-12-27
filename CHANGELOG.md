@@ -1,6 +1,14 @@
 Unreleased
 ==========
 
+* Fix: the ``independent`` model of ``JamesSteinEncoder`` (the default) now shrinks
+  categories with a single observation, or with a few equal ones. Their variance
+  was taken as 0, so they were encoded as their own target. The variance within
+  the categories is now pooled, and the variance between the categories gives less
+  weight to rare ones. Before, many rare categories could hide the differences
+  between the frequent ones. The fitted output values change for every user of the
+  default model.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact
