@@ -15,8 +15,9 @@ class MultiHotEncoder(util.UnsupervisedTransformerMixin, util.BaseEncoder):
     MultiHotEncoder splits the cell on a delimiter and activates one binary
     column per item, so that ``'mathematics|physics'`` lights both the
     mathematics and the physics column. The set of items is learned at fit
-    time; the number of output columns is fixed by the fit, so
-    ``get_feature_names_out`` always matches the transform output.
+    time. ``get_feature_names_out`` lists the fitted output columns. At transform
+    time, an extra passthrough column that shares a fitted dummy's name raises
+    ``ValueError``, even if the dummy was dropped as invariant.
 
     Items are the delimiter-split fragments of a cell with surrounding
     whitespace stripped; fragments that are empty after stripping are dropped.
@@ -74,8 +75,8 @@ class MultiHotEncoder(util.UnsupervisedTransformerMixin, util.BaseEncoder):
         if True, the seen item values will be included in the encoded column
         names (e.g. ``city_paris``). If False, columns are named by order of
         first appearance (e.g. ``city_1``), which keeps the names stable under
-        category relabeling. In both modes, generated names get a '#' suffix
-        as needed to avoid collisions with generated or passthrough columns.
+        category relabeling. In both modes, fit appends '#' as needed to
+        avoid collisions with generated or passthrough columns.
 
     Example
     -------
@@ -191,11 +192,23 @@ class MultiHotEncoder(util.UnsupervisedTransformerMixin, util.BaseEncoder):
 
     def _transform(self, X):
         spec_by_col = {switch['col']: switch for switch in self.mapping}
-        absent = [col for col in spec_by_col if col not in set(X.columns)]
+        input_cols = set(X.columns)
+        absent = [col for col in spec_by_col if col not in input_cols]
         if absent:
             raise KeyError(
                 f'Columns to be encoded are missing from the input data: {sorted(absent)}'
             )
+
+        extra = input_cols.difference(self.feature_names_in_)
+        if extra:
+            # Dropping an invariant dummy by name would also drop a matching passthrough.
+            generated = (name for switch in self.mapping for name in switch['columns'])
+            conflicts = extra.intersection(generated)
+            if conflicts:
+                raise ValueError(
+                    f'MultiHotEncoder: passthrough columns {sorted(conflicts)} conflict '
+                    'with fitted dummy columns.'
+                )
 
         blocks = []
         for position, col in enumerate(X.columns):

@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``MultiHotEncoder.transform`` raises ``ValueError`` when an extra passthrough
+  column shares a fitted dummy's name, preventing duplicate labels and silent
+  data loss with ``drop_invariant=True``.
+
 * Fix: ``GLMMEncoder`` no longer raises ``ValueError: Cannot predict random effects
   from singular covariance structure`` for a regression target when the categories of
   a column do not differ more than expected by chance. The column now encodes to 0.
