@@ -181,6 +181,35 @@ class TestOrdinalEncoder(TestCase):
                 self.assertListEqual([1, 1, 2, 0], out['col1'].tolist())
                 self.assertListEqual([11, 2, -3, -3], out['col2'].tolist())
 
+    def test_custom_mapping_without_missing_key(self):
+        """Missing values follow handle_missing if a supplied mapping has no entry for them."""
+        mapping = [{'col': 'size', 'mapping': {'small': 1, 'medium': 2, 'large': 3}}]
+        X = pd.DataFrame({'size': ['small', None, 'large']})
+
+        for handle_missing, expected in [('value', -2), ('return_nan', np.nan), (99, 99)]:
+            for handle_unknown in ['value', 'return_nan', 'error']:
+                with self.subTest(handle_missing=handle_missing, handle_unknown=handle_unknown):
+                    enc = encoders.OrdinalEncoder(
+                        mapping=mapping,
+                        handle_missing=handle_missing,
+                        handle_unknown=handle_unknown,
+                    )
+                    out = enc.fit_transform(X)
+                    np.testing.assert_array_equal(out['size'], [1, expected, 3])
+
+    def test_custom_mapping_with_missing_code_as_category(self):
+        """A category that a supplied mapping codes as -2 is not a missing value."""
+        scale = {'strongly disagree': -2, 'disagree': -1, 'neutral': 0, 'agree': 1}
+        X = pd.DataFrame({'answer': [*scale, None]})
+
+        for handle_missing, expected in [('return_nan', np.nan), (99, 99)]:
+            with self.subTest(handle_missing=handle_missing):
+                enc = encoders.OrdinalEncoder(
+                    mapping=[{'col': 'answer', 'mapping': scale}], handle_missing=handle_missing
+                )
+                out = enc.fit_transform(X)
+                np.testing.assert_array_equal(out['answer'], [-2, -1, 0, 1, expected])
+
     def test_integers_are_encoded(self):
         """Should encode integers, also negative ones as categories."""
         train = pd.DataFrame({'city': [-1]})

@@ -5,6 +5,11 @@ Unreleased
   from singular covariance structure`` for a regression target when the categories of
   a column do not differ more than expected by chance. The column now encodes to 0.
 
+* Fix: ``OrdinalEncoder`` applies ``handle_missing`` to missing values that a
+  supplied ``mapping`` has no entry for. They were handled as unknown
+  categories before, so the default code changes from -1 to -2, as documented.
+  A category that the mapping codes as -2 is no longer treated as missing.
+
 * Fix: ``CatBoostEncoder`` and ``LeaveOneOutEncoder`` no longer raise ``TypeError``
   on pandas 3 when none of the categories in a nullable integer or boolean column
   were seen in ``fit``, for example when predicting a single row with a new ID. The
