@@ -149,6 +149,12 @@ def convert_inputs(
     X = convert_input(X, columns=columns, deep=deep, index=None if y_is_pandas else index)
     if y is not None:
         y = convert_input_vector(y, index=None)
+        if y.dtype == object:
+            # Numbers stored as objects are a numeric target too. Left as they are,
+            # BaseEncoder.fit would replace them by their LabelEncoder codes.
+            inferred = y.infer_objects()
+            if is_numeric_dtype(inferred):
+                y = inferred
         if X.shape[0] != y.shape[0]:
             raise ValueError(
                 'The length of X is '
