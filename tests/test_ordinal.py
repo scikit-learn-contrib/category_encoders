@@ -230,6 +230,30 @@ class TestOrdinalEncoder(TestCase):
         pd.testing.assert_series_equal(expected_mapping, enc.mapping[0]['mapping'])
         self.assertListEqual(expected_values, encoded_df['timestamps'].tolist())
 
+    def test_only_missing_time_values_at_transform(self):
+        """Missing time values are not unknown, even if the batch has no other values."""
+        dates = pd.Series(pd.to_datetime(['2024-01-01', None, '2024-01-02']))
+        columns = {
+            'datetime': dates,
+            'datetime_tz': dates.dt.tz_localize('UTC'),
+            'timedelta': dates - pd.Timestamp('2024-01-01'),
+            'period': dates.dt.to_period('D'),
+        }
+        for name, column in columns.items():
+            X = pd.DataFrame({'col': column})
+            missing = X.iloc[[1]]
+            with self.subTest(dtype=name, missing='seen in training'):
+                enc = encoders.OrdinalEncoder(handle_unknown='error', cols=['col']).fit(X)
+                self.assertEqual(enc.transform(missing)['col'].tolist(), [3])
+            with self.subTest(dtype=name, missing='not seen in training'):
+                enc = encoders.OrdinalEncoder(cols=['col']).fit(X.dropna())
+                self.assertEqual(enc.transform(missing)['col'].tolist(), [-2])
+            with self.subTest(dtype=name, handle_missing='return_nan'):
+                enc = encoders.OrdinalEncoder(
+                    handle_unknown='error', handle_missing='return_nan', cols=['col']
+                ).fit(X)
+                self.assertTrue(enc.transform(missing)['col'].isna().all())
+
     def test_no_gaps(self):
         """Test that the ordinal mapping does not have gaps."""
         train = pd.DataFrame({'city': ['New York', np.nan, 'Rio', None, 'Rosenheim']})
