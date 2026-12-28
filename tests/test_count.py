@@ -486,3 +486,26 @@ class TestCountEncoder(TestCase):
 
         X = pd.DataFrame({'col': pd.Series([big + 1, None, big], dtype=object)})
         np.testing.assert_array_equal(enc.transform(X)['col'], [1, np.nan, 2])
+
+    def test_numpy_min_group_size(self):
+        """NumPy numbers set the same threshold as the matching Python numbers.
+
+        ``GridSearchCV`` passes NumPy numbers when the grid is an array, as in
+        ``{'min_group_size': np.arange(1, 5)}``.
+        """
+        X = pd.DataFrame({'col': ['a'] * 5 + ['b'] * 4 + ['c', 'd']})
+        sizes = [(2, np.int64(2)), (2, np.uint8(2)), (0.25, np.float32(0.25))]
+
+        for normalize in (False, True):
+            for python_size, numpy_size in sizes:
+                with self.subTest(normalize=normalize, min_group_size=repr(numpy_size)):
+                    expected = encoders.CountEncoder(
+                        min_group_size=python_size, normalize=normalize
+                    ).fit(X)
+                    result = encoders.CountEncoder(
+                        min_group_size=numpy_size, normalize=normalize
+                    ).fit(X)
+
+                    self.assertIn('c_d', expected.mapping['col'].index)
+                    pd.testing.assert_series_equal(result.mapping['col'], expected.mapping['col'])
+                    pd.testing.assert_frame_equal(result.transform(X), expected.transform(X))

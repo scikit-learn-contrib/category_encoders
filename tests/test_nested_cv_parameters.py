@@ -70,3 +70,14 @@ def test_nested_cv_preserves_custom_splitter():
     actual = wrapper.set_params(shuffle=True, random_state=7).fit_transform(X, y)
     assert wrapper.cv is cv
     assert_allclose(actual, expected)
+
+
+def test_nested_cv_accepts_numpy_integer():
+    """A NumPy integer cv, as drawn from an array grid, splits like a Python int."""
+    X = pd.DataFrame({'cat': list('abc') * 12})
+    y = np.random.RandomState(8).randint(0, 2, 36)
+    expected = NestedCVWrapper(LeaveOneOutEncoder(), cv=3, random_state=7).fit_transform(X, y)
+    result = NestedCVWrapper(LeaveOneOutEncoder(), cv=np.int64(3), random_state=7).fit_transform(
+        X, y
+    )
+    pd.testing.assert_frame_equal(result, expected)

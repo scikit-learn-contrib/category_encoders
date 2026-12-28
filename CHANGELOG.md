@@ -28,6 +28,12 @@ Unreleased
   encoded values are preserved. Coverage originally contributed by
   @githubber-me in #605.
 
+* Fix: ``min_group_size`` accepts NumPy numbers, such as those ``GridSearchCV``
+  draws from an array. ``CountEncoder`` with ``normalize=True`` compared a NumPy
+  integer with frequencies, so it grouped nothing, and all encoders with
+  ``min_group_size`` read a ``float32`` fraction as a number of rows.
+  ``NestedCVWrapper`` accepts a NumPy integer for ``cv``.
+
 * Fix: ``examples/encoding_examples.py`` now fits categorical encoders and scaling
   within each cross-validation fold, preventing supervised encoders from using
   validation-fold targets during evaluation.
