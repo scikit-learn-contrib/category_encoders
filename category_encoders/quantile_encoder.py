@@ -174,7 +174,7 @@ class QuantileEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
             handle_missing='value',
         )
         self.ordinal_encoder = self.ordinal_encoder.fit(X)
-        X_ordinal = self.ordinal_encoder.transform(X)
+        X_ordinal = util.transform_internal(self.ordinal_encoder.transform, X)
         self.mapping = self.fit_quantile_encoding(X_ordinal, y)
 
     def fit_quantile_encoding(self, X: pd.DataFrame, y: pd.Series) -> dict[str, pd.Series]:
@@ -218,7 +218,7 @@ class QuantileEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
         return mapping
 
     def _transform(self, X: pd.DataFrame, y: pd.Series | None = None):
-        X = self.ordinal_encoder.transform(X)
+        X = util.transform_internal(self.ordinal_encoder.transform, X)
 
         if self.handle_unknown == 'error':
             util.raise_if_unknown_categories(
@@ -487,7 +487,7 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
         blocks = []
         for encoder, names in zip(self.encoder_list, self._quantile_names, strict=True):
             # Select the fitted columns before renaming, not by comparing labels with X.
-            encoded = encoder.transform(X)
+            encoded = util.transform_internal(encoder.transform, X)
             blocks.append(encoded[list(names)].rename(columns=names))
         # Let the encoders validate missing inputs before dropping source columns.
         transformed_df = pd.concat([X.drop(columns=self.cols), *blocks], axis=1)

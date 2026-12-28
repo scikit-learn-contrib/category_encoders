@@ -154,7 +154,7 @@ class CountTargetEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
             verbose=self.verbose, cols=self.cols, handle_unknown='value', handle_missing='value'
         )
         self.ordinal_encoder = self.ordinal_encoder.fit(X)
-        X_ordinal = self.ordinal_encoder.transform(X)
+        X_ordinal = util.transform_internal(self.ordinal_encoder.transform, X)
 
         self._classes = np.sort(y.unique())
         class_counts = y.value_counts().reindex(self._classes)
@@ -251,7 +251,7 @@ class CountTargetEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
             table.loc[-2] = 0.0
 
     def _transform(self, X: pd.DataFrame, y: pd.Series | None = None) -> pd.DataFrame:
-        X = self.ordinal_encoder.transform(X)
+        X = util.transform_internal(self.ordinal_encoder.transform, X)
 
         if self.handle_unknown == 'error':
             util.raise_if_unknown_categories(

@@ -22,6 +22,10 @@ Unreleased
   between the frequent ones. The fitted output values change for every user of the
   default model.
 
+* Fix: encoders, ``PolynomialWrapper`` and ``NestedCVWrapper`` can now combine their
+  intermediate results when scikit-learn is configured with ``transform_output="polars"``.
+  Encoders still require a supported input such as a pandas DataFrame from the previous step.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact

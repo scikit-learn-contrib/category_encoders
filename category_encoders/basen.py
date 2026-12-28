@@ -212,7 +212,7 @@ class BaseNEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         return mappings_out
 
     def _transform(self, X):
-        X_out = self.ordinal_encoder.transform(X)
+        X_out = util.transform_internal(self.ordinal_encoder.transform, X)
 
         if self.handle_unknown == 'error':
             util.raise_if_unknown_categories(

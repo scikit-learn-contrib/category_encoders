@@ -173,7 +173,7 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
 
     def _transform(self, X_in: pd.DataFrame, override_return_df: bool = False) -> pd.DataFrame:
         X = X_in.copy(deep=True)
-        X = self.ordinal_encoder.transform(X)
+        X = util.transform_internal(self.ordinal_encoder.transform, X)
         input_cols = X.columns.tolist()
 
         if self.handle_unknown == 'error':

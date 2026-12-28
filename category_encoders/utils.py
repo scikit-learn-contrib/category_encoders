@@ -20,6 +20,7 @@ from pandas.api.types import (
 )
 from pandas.core.dtypes.dtypes import CategoricalDtype
 from scipy.sparse import csr_matrix
+from sklearn import config_context, get_config
 from sklearn.base import BaseEstimator
 from sklearn.exceptions import NotFittedError
 from sklearn.preprocessing import LabelEncoder
@@ -38,6 +39,14 @@ MISSING_SENTINEL = -2
 
 # Numeric types accepted for the handle_unknown/handle_missing strategies.
 NUMERIC_SCALARS = (int, float, np.integer, np.floating)
+
+
+def transform_internal(transform, *args):
+    """Keep intermediate results in pandas when scikit-learn would return Polars."""
+    if get_config()['transform_output'] == 'polars':
+        with config_context(transform_output='pandas'):
+            return transform(*args)
+    return transform(*args)
 
 
 def convert_cols_to_list(

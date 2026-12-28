@@ -6,8 +6,13 @@ import category_encoders as encoders
 import numpy as np
 import pandas as pd
 from category_encoders.wrapper import NestedCVWrapper, PolynomialWrapper
+from sklearn import config_context
 from sklearn.base import clone
+from sklearn.compose import ColumnTransformer
+from sklearn.decomposition import PCA
 from sklearn.model_selection import GroupKFold, KFold, StratifiedKFold
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import FunctionTransformer
 
 import tests.helpers as th
 
@@ -343,6 +348,58 @@ class TestNestedCVWrapper(TestCase):
         self.assertEqual(len(result), len(x_train))
         np.testing.assert_array_equal(result.index.values, x_train.index.values)
         np.testing.assert_array_equal(result['num'].to_numpy(), x_train['num'].to_numpy())
+
+    def test_output_configuration_is_kept(self):
+        """The folds use the output set by the user, also for the steps of a pipeline."""
+        X = pd.DataFrame({'city': list('aabbccabcabc'), 'num': np.arange(12) / 10})
+        y = pd.Series([0, 0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1])
+        cv = KFold(3)
+        to_pandas = ColumnTransformer(
+            [('all', 'passthrough', ['city', 'num'])], verbose_feature_names_out=False
+        ).set_output(transform='pandas')
+
+        class NoSetOutput(FunctionTransformer, auto_wrap_output_keys=None):
+            set_output = property()  # not available, as in transformers without this API
+
+        cases = {
+            'detected columns': make_pipeline(to_pandas, encoders.TargetEncoder(), PCA(2)),
+            'named columns': make_pipeline(to_pandas, encoders.TargetEncoder(cols=['city'])),
+            'pandas despite return_df=False': encoders.TargetEncoder(return_df=False).set_output(
+                transform='pandas'
+            ),
+            'step without set_output': make_pipeline(
+                NoSetOutput(feature_names_out='one-to-one'), encoders.TargetEncoder()
+            ),
+        }
+        for name, encoder in cases.items():
+            with self.subTest(name):
+                folds = [
+                    clone(encoder).fit(X.iloc[trn], y.iloc[trn]).transform(X.iloc[oof])
+                    for trn, oof in cv.split(X)
+                ]
+                result = NestedCVWrapper(encoder, cv=cv).fit_transform(X, y)
+                self.assertIs(type(result), type(folds[0]))
+                if isinstance(result, pd.DataFrame):
+                    pd.testing.assert_frame_equal(result, pd.concat(folds))
+                else:
+                    np.testing.assert_allclose(result, np.concatenate(folds))
+
+    def test_summary_extra_column_with_global_pandas(self):
+        """A new column must not disappear from a summary or either wrapper."""
+        X = pd.DataFrame({'city': list('aabbccabcabc')})
+        y = [0, 0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1]
+        extra = X.assign(revenue=range(len(X)))
+        with config_context(transform_output='pandas'):
+            for output in (None, 'pandas', 'default'):
+                encoder = encoders.SummaryEncoder().set_output(transform=output)
+                for model in (encoder, PolynomialWrapper(encoder), NestedCVWrapper(encoder, cv=3)):
+                    with self.subTest(output=output, model=type(model).__name__):
+                        model.fit(X, y)
+                        with self.assertRaises(ValueError):
+                            model.transform(extra)
+                with self.subTest(output=output, model='X_test'):
+                    with self.assertRaises(ValueError):
+                        NestedCVWrapper(encoder, cv=3).fit_transform(X, y, X_test=extra)
 
 
 class TestWrapperHardening(TestCase):

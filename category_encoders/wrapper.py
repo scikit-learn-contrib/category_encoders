@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import copy
+import sys
 
 import numpy as np
 import pandas as pd
+from sklearn import get_config
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.model_selection import KFold, StratifiedKFold
 from sklearn.utils.multiclass import type_of_target
@@ -104,7 +106,7 @@ class PolynomialWrapper(BaseEstimator, TransformerMixin):
             drop_invariant=True,
             use_cat_names=True,
         )
-        labels = self.label_encoder.fit_transform(y)
+        labels = utils.transform_internal(self.label_encoder.fit_transform, y)
         labels.columns = [column[7:] for column in labels.columns]
         labels = labels.iloc[:, 1:]  # drop one label
 
@@ -112,6 +114,10 @@ class PolynomialWrapper(BaseEstimator, TransformerMixin):
         self.feature_encoders = {}
         for class_name, label in labels.items():
             feature_encoder = copy.deepcopy(self.feature_encoder)
+            if get_config()['transform_output'] == 'polars' and hasattr(
+                feature_encoder, 'set_output'
+            ):
+                feature_encoder.set_output(transform='pandas')
             # transform selects and renames columns, so it needs data frames
             feature_encoder.return_df = True
             self.feature_encoders[class_name] = feature_encoder.fit(X, label)
@@ -129,13 +135,13 @@ class PolynomialWrapper(BaseEstimator, TransformerMixin):
 
         # transform the features
         if y is not None:
-            y = self.label_encoder.transform(pd.DataFrame({'target': y}))
+            y = utils.transform_internal(self.label_encoder.transform, pd.DataFrame({'target': y}))
         for class_name, feature_encoder in self.feature_encoders.items():
             if y is not None:
                 y_transform = y[f'target_{class_name}']
             else:
                 y_transform = None
-            encoded = feature_encoder.transform(X, y_transform)
+            encoded = utils.transform_internal(feature_encoder.transform, X, y_transform)
 
             # An encoder can rename, add or drop columns (SummaryEncoder, composite_cols,
             # drop_invariant), so take all but the input columns that it passed through.
@@ -384,6 +390,9 @@ class NestedCVWrapper(BaseEstimator, TransformerMixin):
         # Restore input order by position, even when index labels repeat.
         if folds and isinstance(folds[0], np.ndarray):
             out_of_fold = np.concatenate(folds, axis=0)[order]
+        elif folds and (pl := sys.modules.get('polars')) and isinstance(folds[0], pl.DataFrame):
+            # A column can be integer in one fold and float in another.
+            out_of_fold = pl.concat(folds, how='vertical_relaxed')[order]
         else:
             out_of_fold = pd.concat(folds).iloc[order] if folds else pd.DataFrame()
 
