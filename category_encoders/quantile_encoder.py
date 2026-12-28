@@ -254,7 +254,7 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
     verbose: int
         integer indicating verbosity of the output. 0 for none.
     quantiles: list
-        List of statistical quantiles. Generated names such as `city_25` are
+        Non-empty list of quantiles. Generated names such as `city_25` are
         suffixed with `#` until they are unique among output columns.
     m: float
         this is the “m” in the m-probability estimate. Higher value of m results into stronger
@@ -416,6 +416,8 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
             self.cols = util.convert_cols_to_list(self.cols)
 
         rounded_percentiles = [round(quantile * 100) for quantile in self.quantiles]
+        if not rounded_percentiles:
+            raise ValueError('quantiles must not be empty')
         if len(rounded_percentiles) != len(set(rounded_percentiles)):
             raise ValueError('There are two quantiles that belong to the same rounded percentile')
 

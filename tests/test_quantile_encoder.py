@@ -149,6 +149,14 @@ class TestSummaryEncoder(unittest.TestCase):
             summary_results[col_name].values,
         )
 
+    def test_empty_quantiles_rejected_at_fit(self):
+        """An empty sequence cannot produce a fitted quantile encoder."""
+        for quantiles in ([], (), np.array([])):
+            with self.subTest(quantiles=quantiles):
+                encoder = encoders.SummaryEncoder(quantiles=quantiles)
+                with self.assertRaisesRegex(ValueError, 'quantiles must not be empty'):
+                    encoder.fit(self.df, self.target)
+
     def test_several_quantiles(self):
         """Check that all quantiles of the QE are in the summary encoder."""
         for quantile in [0.1, 0.5, 0.9]:

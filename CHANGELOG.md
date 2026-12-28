@@ -1,6 +1,9 @@
 Unreleased
 ==========
 
+* Fix: ``SummaryEncoder.fit`` raises ``ValueError`` for an empty ``quantiles``
+  sequence. Previously, fitting succeeded and ``transform`` raised ``IndexError``.
+
 * Fix: ``GLMMEncoder`` no longer raises ``ValueError: Cannot predict random effects
   from singular covariance structure`` for a regression target when the categories of
   a column do not differ more than expected by chance. The column now encodes to 0.
