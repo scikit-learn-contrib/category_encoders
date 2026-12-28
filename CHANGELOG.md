@@ -1,6 +1,12 @@
 Unreleased
 ==========
 
+* Fix: ``SummaryEncoder.transform`` preserves extra DataFrame columns after
+  fitted features instead of silently dropping them (#367). Extra columns
+  conflicting with a fitted quantile feature now raise a clear error instead
+  of duplicating output column labels. Non-default scikit-learn output modes
+  have a fixed schema and raise rather than silently discarding extra columns.
+
 * Fix: ``GLMMEncoder`` no longer raises ``ValueError: Cannot predict random effects
   from singular covariance structure`` for a regression target when the categories of
   a column do not differ more than expected by chance. The column now encodes to 0.
