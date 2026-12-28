@@ -555,6 +555,18 @@ def test_missing_marker_representations_converge(encoder_name):
     assert not rows['a'].equals(rows['none'])
 
 
+@pytest.mark.parametrize('encoder_name', ALL_ENCODERS)
+def test_missing_datetimes_encode_the_same_without_other_rows(encoder_name):
+    """A missing datetime gets the same encoding when no valid datetime is in the batch."""
+    dates = pd.to_datetime(['2024-01-01', '2024-01-02', None, '2024-01-01', '2024-01-02', None])
+    X = pd.DataFrame({'date': dates})
+    y = pd.Series([0, 1, 1, 0, 1, 0])
+    encoder = encoder_class(encoder_name)(cols=['date']).fit(X, y)
+    expected = encoder.transform(X).iloc[[2, 5]]
+    result = encoder.transform(X.iloc[[2, 5]])
+    pd.testing.assert_frame_equal(result, expected, check_dtype=False)
+
+
 def test_hashing_missing_markers_map_to_all_zero_row():
     """HashingEncoder sends every missing marker to the same all-zero row.
 
