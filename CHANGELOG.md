@@ -1,6 +1,9 @@
 Unreleased
 ==========
 
+* Fix: ``SummaryEncoder.fit`` raises ``ValueError`` for an empty ``quantiles``
+  sequence. Previously, fitting succeeded and ``transform`` raised ``IndexError``.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact
