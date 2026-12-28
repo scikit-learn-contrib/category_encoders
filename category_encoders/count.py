@@ -157,7 +157,7 @@ class CountEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             verbose=self.verbose, cols=self.cols, handle_unknown='value', handle_missing='value'
         )
         self.ordinal_encoder = self.ordinal_encoder.fit(X)
-        X_ordinal = self.ordinal_encoder.transform(X)
+        X_ordinal = util.transform_internal(self.ordinal_encoder.transform, X)
 
         self._check_set_create_dict_attrs()
         self._fit_count_encode(X_ordinal, y)

@@ -255,13 +255,13 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
                 handle_missing='value',
             )
             enc_hier = enc_hier.fit(X_hier)
-            X_hier_ordinal = enc_hier.transform(X_hier)
+            X_hier_ordinal = util.transform_internal(enc_hier.transform, X_hier)
 
         self.ordinal_encoder = OrdinalEncoder(
             verbose=self.verbose, cols=self.cols, handle_unknown='value', handle_missing='value'
         )
         self.ordinal_encoder = self.ordinal_encoder.fit(X)
-        X_ordinal = self.ordinal_encoder.transform(X)
+        X_ordinal = util.transform_internal(self.ordinal_encoder.transform, X)
         if inverted_hierarchy is not None:
             self.mapping = self.fit_target_encoding(
                 pd.concat([X_ordinal, X_hier_ordinal], axis=1), y
@@ -335,7 +335,7 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
 
     def _transform(self, X: pd.DataFrame, y: pd.Series | None = None) -> pd.DataFrame:
         # Now X is the correct dimensions it works with pre fitted ordinal encoder
-        X = self.ordinal_encoder.transform(X)
+        X = util.transform_internal(self.ordinal_encoder.transform, X)
 
         if self.handle_unknown == 'error':
             util.raise_if_unknown_categories(

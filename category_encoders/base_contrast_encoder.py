@@ -105,7 +105,7 @@ class BaseContrastEncoder(util.UnsupervisedTransformerMixin, util.BaseEncoder):
         self.mapping = mappings_out
 
     def _transform(self, X) -> pd.DataFrame:
-        X = self.ordinal_encoder.transform(X)
+        X = util.transform_internal(self.ordinal_encoder.transform, X)
         if self.handle_unknown == 'error':
             util.raise_if_unknown_categories(
                 X,

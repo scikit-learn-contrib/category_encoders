@@ -247,7 +247,7 @@ class JamesSteinEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
             verbose=self.verbose, cols=self.cols, handle_unknown='value', handle_missing='value'
         )
         self.ordinal_encoder = self.ordinal_encoder.fit(X)
-        X_ordinal = self.ordinal_encoder.transform(X)
+        X_ordinal = util.transform_internal(self.ordinal_encoder.transform, X)
 
         # Training
         if self.model == 'independent':
@@ -265,7 +265,7 @@ class JamesSteinEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
             raise ValueError("model='" + str(self.model) + "' is not a recognized option")
 
     def _transform(self, X, y=None):
-        X = self.ordinal_encoder.transform(X)
+        X = util.transform_internal(self.ordinal_encoder.transform, X)
 
         if self.handle_unknown == 'error':
             util.raise_if_unknown_categories(
