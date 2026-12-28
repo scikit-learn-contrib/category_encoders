@@ -28,6 +28,12 @@ Unreleased
   encoded values are preserved. Coverage originally contributed by
   @githubber-me in #605.
 
+* Fix: ``min_group_size`` keeps the declared order of an ordered pandas
+  ``Categorical``, such as the result of ``pd.cut``. The leftovers group takes
+  the place of its lowest level. Before, the levels were ordered by first
+  appearance or by label, and ``RankHotEncoder`` and ``GrayEncoder`` raised
+  ``TypeError`` for bins.
+
 * Fix: ``examples/encoding_examples.py`` now fits categorical encoders and scaling
   within each cross-validation fold, preventing supervised encoders from using
   validation-fold targets during evaluation.
