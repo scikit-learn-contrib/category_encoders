@@ -185,8 +185,6 @@ class LeaveOneOutEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         random_state_ = check_random_state(self.random_state)
 
         for col, colmap in mapping.items():
-            level_notunique = colmap['count'] > 1
-
             is_nan = X[col].isna()
             is_unknown_value = util.get_unknown_categories_mask(X[col], colmap.index)
             missing_unseen = not colmap.index.isna().any()
@@ -202,16 +200,17 @@ class LeaveOneOutEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
             if (
                 y is None
             ):  # Replace level with its mean target; if level occurs only once, use global mean
+                level_notunique = colmap['count'] > 1
                 level_means = (colmap['sum'] / colmap['count']).where(level_notunique, self._mean)
                 X[col] = X[col].map(level_means)
             else:  # Replace level with its mean target, calculated excluding this row's target
                 # The y (target) mean for this level is normally just the sum/count;
                 # excluding this row's y, it's (sum - y) / (count - 1)
-                level_means = (X[col].map(colmap['sum']) - y) / (X[col].map(colmap['count']) - 1)
-                # The 'where' fills in singleton levels (count = 1 -> div by 0) with the global mean
-                X[col] = level_means.where(
-                    X[col].map(colmap['count'][level_notunique]).notna(), self._mean
-                )
+                peers = X[col].map(colmap['count']) - 1
+                has_peers = peers > 0
+                # Python integers raise on division by zero before we can apply the fallback.
+                level_means = (X[col].map(colmap['sum']) - y) / peers.where(has_peers, 1)
+                X[col] = level_means.where(has_peers, self._mean)
 
             # On pandas 3, a nullable column keeps its dtype if no category is known, and
             # an integer or boolean column can't hold the mean

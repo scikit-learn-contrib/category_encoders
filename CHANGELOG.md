@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``LeaveOneOutEncoder.fit_transform`` now uses the global mean for
+  singleton categories instead of raising ``ZeroDivisionError`` when large
+  integer targets require Python integer sums.
+
 * Fix: ``GLMMEncoder`` no longer raises ``ValueError: Cannot predict random effects
   from singular covariance structure`` for a regression target when the categories of
   a column do not differ more than expected by chance. The column now encodes to 0.
