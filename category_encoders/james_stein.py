@@ -11,6 +11,35 @@ from category_encoders.ordinal import OrdinalEncoder
 __author__ = 'Jan Motl'
 
 
+# Iterative estimation of mu and sigma as given on page 9.
+# This problem is traditionally solved with Newton-Raphson method:
+#   https://en.wikipedia.org/wiki/Newton%27s_method
+# But we use a bracketing root finder, which cannot get stuck.
+def _get_mu(sigma, mu_k, sigma_k):
+    w_k = 1.0 / (sigma**2 + sigma_k**2)  # Weights depends on sigma
+    return np.sum(w_k * mu_k) / np.sum(w_k)  # Mu transitively depends on sigma
+
+
+def _get_excess(sigma, mu_k, sigma_k, K):
+    w_k = 1.0 / (sigma**2 + sigma_k**2)
+    mu = _get_mu(sigma, mu_k, sigma_k)
+    total = np.sum(w_k * (mu_k - mu) ** 2)  # We want this to be equal to K-1
+    return total - (K - 1)
+
+
+def _get_best_sigma(mu_k, sigma_k, K):
+    # The excess decreases with sigma. When it is not positive at zero, the
+    # sampling noise alone explains the differences between the categories.
+    if _get_excess(0.0, mu_k, sigma_k, K) <= 0:
+        return 0.0
+    # Without the sampling noise (sigma_k = 0), sigma would be the standard
+    # deviation of mu_k. The noise can only lower it, so this is an upper bound.
+    upper = np.std(mu_k, ddof=1)
+    if _get_excess(upper, mu_k, sigma_k, K) >= 0:  # equal up to rounding
+        return upper
+    return scipy.optimize.brentq(_get_excess, 0.0, upper, args=(mu_k, sigma_k, K))
+
+
 class JamesSteinEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
     """James-Stein estimator.
 
@@ -47,9 +76,10 @@ class JamesSteinEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         2. If the observation counts are not equal, it makes sense to replace the variances
         with squared standard errors, which penalize small observation counts::
 
-            SE^2 = var(y)/count(y)
+            SE_i^2 = var(y_i)/count(y_i)
 
-        This is called an independent model.
+        Here `var(y_i)` is pooled over all feature values, because it cannot be estimated
+        from a few observations. This is called an independent model.
 
     James-Stein estimator has, however, one practical limitation - it was defined
     only for normal distributions. If you want to apply it for binary classification,
@@ -334,16 +364,14 @@ class JamesSteinEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
             values = switch.get('mapping')
 
             # Calculate sum and count of the target for each unique value in the feature col
-            stats = y.groupby(X[col]).agg(['mean', 'var', 'count'])
+            stats = y.groupby(X[col]).agg(['mean', 'var', 'count']).astype(float)
+            unique_cnt = len(stats)
 
-            # Squared standard error of each category mean: SE^2 = var(y) / count(y).
-            # When we do not have more than 1 sample, assume 0 variance
-            i_var = stats['var'].fillna(0) / stats['count']
-            # Variance of the true category means. The observed category means also
-            # carry their sampling noise, so the average squared standard error is
-            # subtracted (Morris, 1983, Equation 1.20).
-            global_var = max(stats['mean'].var() - i_var.mean(), 0.0)
-            unique_cnt = len(X[col].unique())
+            # Variance of the target within the categories. It is pooled, because the
+            # variance of a single observation is undefined, and a few equal observations
+            # have a variance of 0 although their mean is not exact.
+            degrees = stats['count'] - 1
+            pooled_var = (stats['var'] * degrees).sum() / max(degrees.sum(), 1)
 
             # See: Parametric Empirical Bayes Inference: Theory and Applications (Morris, 1983)
             #   Equations 1.19 and 1.20.
@@ -361,15 +389,21 @@ class JamesSteinEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
             # while we generally # do not have that.
             # Nice discussion about that is given at:
             #   http://chris-said.io/2017/05/03/empirical-bayes-for-multiple-sample-sizes/
-            smoothing = i_var / (global_var + i_var) * (unique_cnt - 3) / (unique_cnt - 1)
-            smoothing = 1 - smoothing
-            smoothing = smoothing.clip(
-                lower=0, upper=1
-            )  # Smoothing should be in the interval <0,1>
-            # With a constant target, both variances vanish and all category means equal the prior.
-            smoothing = smoothing.fillna(1)
-
-            estimate = smoothing * (stats['mean']) + (1 - smoothing) * prior
+            if unique_cnt > 3 and 0 < pooled_var < np.inf:
+                # Both variances are in units of pooled_var, which makes the search for
+                # global_var independent of the scale of the target.
+                # Squared standard error of each category mean: SE^2 = var(y) / count(y).
+                i_var = 1 / stats['count']
+                # Variance of the true category means. The observed category means also carry
+                # their sampling noise. Means of small categories carry the most, so they
+                # get the least weight.
+                means = (stats['mean'] - prior) / np.sqrt(pooled_var)
+                global_var = _get_best_sigma(means, np.sqrt(i_var), unique_cnt) ** 2
+                shrinkage = i_var / (global_var + i_var) * (unique_cnt - 3) / (unique_cnt - 1)
+                estimate = (1 - shrinkage) * stats['mean'] + shrinkage * prior
+            else:
+                # There is no shrinkage with less than 4 categories, or without any noise
+                estimate = stats['mean']
 
             # Ignore unique values. This helps to prevent overfitting on id-like columns
             if len(stats['mean']) == global_count:
@@ -395,32 +429,6 @@ class JamesSteinEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         y = util.prepare_target_for_sum(y)
         global_sum = y.sum()
         global_count = y.count()
-
-        # Iterative estimation of mu and sigma as given on page 9.
-        # This problem is traditionally solved with Newton-Raphson method:
-        #   https://en.wikipedia.org/wiki/Newton%27s_method
-        # But we use a bracketing root finder, which cannot get stuck.
-        def get_mu(sigma, mu_k, sigma_k):
-            w_k = 1.0 / (sigma**2 + sigma_k**2)  # Weights depends on sigma
-            return np.sum(w_k * mu_k) / np.sum(w_k)  # Mu transitively depends on sigma
-
-        def get_excess(sigma, mu_k, sigma_k, K):
-            w_k = 1.0 / (sigma**2 + sigma_k**2)
-            mu = get_mu(sigma, mu_k, sigma_k)
-            total = np.sum(w_k * (mu_k - mu) ** 2)  # We want this to be equal to K-1
-            return total - (K - 1)
-
-        def get_best_sigma(mu_k, sigma_k, K):
-            # The excess decreases with sigma. When it is not positive at zero, the
-            # sampling noise alone explains the differences between the categories.
-            if get_excess(0.0, mu_k, sigma_k, K) <= 0:
-                return 0.0
-            # Without the sampling noise (sigma_k = 0), sigma would be the standard
-            # deviation of mu_k. The noise can only lower it, so this is an upper bound.
-            upper = np.std(mu_k, ddof=1)
-            if get_excess(upper, mu_k, sigma_k, K) >= 0:  # equal up to rounding
-                return upper
-            return scipy.optimize.brentq(get_excess, 0.0, upper, args=(mu_k, sigma_k, K))
 
         for switch in self.ordinal_encoder.category_mapping:
             col = switch.get('col')
@@ -464,8 +472,8 @@ class JamesSteinEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
                     sigma_k = np.sqrt(np.sum(1.0 / (crosstable + 0.5), axis=1)).astype(np.float64)
 
                     # Estimate the sigma and mu. Sigma is non-negative.
-                    sigma = get_best_sigma(mu_k, sigma_k, K)
-                    mu = get_mu(sigma, mu_k, sigma_k)
+                    sigma = _get_best_sigma(mu_k, sigma_k, K)
+                    mu = _get_mu(sigma, mu_k, sigma_k)
 
                     # Empirical Bayes follows equation 7.
                     # However, James-Stein estimator behaves perversely when K < 3.
