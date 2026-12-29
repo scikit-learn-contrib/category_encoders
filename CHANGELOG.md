@@ -1,6 +1,9 @@
 Unreleased
 ==========
 
+* Performance: ``QuantileEncoder`` now computes quantiles for repeated categories
+  in a single grouped operation, avoiding one Python call per category.
+
 * Fix: ``GLMMEncoder`` no longer raises ``ValueError: Cannot predict random effects
   from singular covariance structure`` for a regression target when the categories of
   a column do not differ more than expected by chance. The column now encodes to 0.
