@@ -203,11 +203,9 @@ class QuantileEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
                 # ID-like columns use the prior, so skip all singleton quantiles.
                 estimate = pd.Series(prior, index=grouped.size().index)
             else:
-                stats = grouped.agg([lambda x: np.quantile(x, self.quantile), 'count'])
-                stats.columns = ['quantile', 'count']
-                estimate = (stats['count'] * stats['quantile'] + prior * self.m) / (
-                    stats['count'] + self.m
-                )
+                counts = grouped.count()
+                quantiles = grouped.quantile(self.quantile)
+                estimate = (counts * quantiles + prior * self.m) / (counts + self.m)
 
             estimate = util.finalize_encoding_mapping(
                 estimate, values, self.handle_unknown, self.handle_missing, prior

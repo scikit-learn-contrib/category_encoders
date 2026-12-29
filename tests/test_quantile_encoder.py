@@ -1,4 +1,5 @@
 """Tests for quantile encoder."""
+
 import unittest
 from unittest.mock import patch
 
@@ -92,6 +93,24 @@ class TestQuantileEncoder(unittest.TestCase):
 
         quantile.assert_called_once()
         np.testing.assert_allclose(encoded['id'], [1.75, 1.75, np.nan, 1.75])
+
+    def test_repeated_groups_use_a_single_numpy_quantile_for_the_prior(self):
+        """Compute interpolated quantiles without calling NumPy once per category."""
+        X = pd.DataFrame({'key': ['b', 'a', 'b', 'a', 'a', 'c']}, index=[7, 4, 5, 3, 6, 2])
+        y = pd.Series([8, 3, 0, 7, 1, 9], index=X.index)
+        encoder = encoders.QuantileEncoder(quantile=0.25, m=2)
+
+        with patch('category_encoders.quantile_encoder.np.quantile', wraps=np.quantile) as quantile:
+            result = encoder.fit_transform(X, y)
+
+        quantile.assert_called_once()
+        prior = np.quantile(y, 0.25)
+        expected = {
+            'a': (3 * 2 + 2 * prior) / 5,
+            'b': (2 * 2 + 2 * prior) / 4,
+            'c': (9 + 2 * prior) / 3,
+        }
+        pd.testing.assert_series_equal(result['key'], X['key'].map(expected))
 
     def test_column_with_repeated_categories_is_not_collapsed(self):
         """Test that the collapse changes outputs only for fully unique columns.
@@ -324,4 +343,3 @@ class TestSummaryEncoderHardening(unittest.TestCase):
         """
         with self.assertRaises(NotFittedError):
             encoders.SummaryEncoder(quantiles=[0.25, 0.75]).transform(self.df)
-
