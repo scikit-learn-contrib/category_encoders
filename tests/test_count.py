@@ -443,6 +443,20 @@ class TestCountEncoder(TestCase):
         with self.assertRaises(ValueError):
             enc.transform(pd.DataFrame({'col': ['unseen']}))
 
+    def test_handle_unknown_error_message(self):
+        """An unseen label is reported as an unknown category, not as missing data."""
+        X_fit = pd.DataFrame({'col': ['a', 'a', 'b']})
+        enc = encoders.CountEncoder(handle_unknown='error')
+        enc.fit(X_fit)
+
+        with self.assertRaisesRegex(ValueError, 'Unexpected categories found in column col'):
+            enc.transform(pd.DataFrame({'col': ['a', 'unseen']}))
+        with self.assertRaisesRegex(ValueError, 'Unexpected categories found in column col'):
+            enc.transform(pd.DataFrame({'col': [np.nan, 'unseen']}))
+        # a missing value that was not seen at fit time is still reported as missing
+        with self.assertRaisesRegex(ValueError, 'Missing data found in column col'):
+            enc.transform(pd.DataFrame({'col': ['a', np.nan]}))
+
     def test_handle_missing_return_nan_with_handle_unknown_value(self):
         """Unknown labels are encoded as 0 while missing values stay NaN."""
         X_fit = pd.DataFrame({'col': ['a', 'a', 'b', np.nan]})

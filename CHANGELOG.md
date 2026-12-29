@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: ``CountEncoder(handle_unknown='error')`` reported a label that was not seen in
+  ``fit`` as ``Missing data found in column ...``. It now raises
+  ``Unexpected categories found in column ...``, like the other encoders. Missing values
+  not seen in ``fit`` still raise the missing data message.
+
 * Fix: ``GLMMEncoder`` no longer raises ``ValueError: Cannot predict random effects
   from singular covariance structure`` for a regression target when the categories of
   a column do not differ more than expected by chance. The column now encodes to 0.
