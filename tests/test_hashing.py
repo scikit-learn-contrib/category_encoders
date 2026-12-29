@@ -44,6 +44,31 @@ def test_available_hash_methods(hash_method, return_df, max_process):
     assert_frame_equal(df, before)
 
 
+@pytest.mark.parametrize('max_process', [1, 2])
+@pytest.mark.parametrize('dtype', ['Int64', 'UInt64', pd.CategoricalDtype([1, 2, 3])])
+def test_integer_labels_do_not_depend_on_missing_values_in_the_batch(dtype, max_process):
+    """A missing value must not change how the other integers are hashed."""
+    X = pd.DataFrame({'zip': pd.Series([1, 2, 3, None], dtype='Int64').astype(dtype)})
+    encoder = encoders.HashingEncoder(cols=['zip'], n_components=32, max_process=max_process)
+    encoder.fit(X)
+
+    result = encoder.transform(X)
+
+    plain = encoder.transform(pd.DataFrame({'zip': [1, 2, 3]}))
+    assert_frame_equal(result.iloc[:3], plain)
+    assert_frame_equal(encoder.transform(X.iloc[:3]), plain)
+    assert not result.iloc[3].any()
+
+
+def test_large_integer_labels_with_missing_values_are_hashed_exactly():
+    """Neighbouring integers above 2**53 are the same number once they are floats."""
+    X = pd.DataFrame({'id': pd.array([2**60, 2**60 + 1, None], dtype='Int64')})
+    encoder = encoders.HashingEncoder(cols=['id'], n_components=32, max_process=1).fit(X)
+
+    expected = encoder.transform(pd.DataFrame({'id': [2**60, 2**60 + 1]}))
+    assert_frame_equal(encoder.transform(X).iloc[:2], expected)
+
+
 class TestHashingEncoder(TestCase):
     """Tests for the HashingEncoder."""
 
