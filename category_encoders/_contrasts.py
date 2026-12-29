@@ -31,12 +31,22 @@ class Poly:
         n = len(levels)
         if n < 2:
             return _empty(n)
-        x = np.arange(n, dtype=float) - (n - 1) / 2
-        # Include the constant column so Gram-Schmidt orthogonalizes the
-        # polynomial columns against it (otherwise even-degree columns
-        # retain a nonzero mean). Drop the intercept column afterward.
-        basis = np.column_stack([np.ones(n), *[x**k for k in range(1, n)]])
-        q, _ = np.linalg.qr(basis)
+        # Scale the symmetric grid to [-1, 1] and build discrete orthogonal
+        # polynomials via the three-term recurrence with two-pass Gram-Schmidt
+        # reorthogonalization. Forming raw powers x**k overflows float64 once
+        # n >= 165 and loses polynomial accuracy well before that.
+        x = (np.arange(n, dtype=float) - (n - 1) / 2) / ((n - 1) / 2)
+        q = np.empty((n, n), dtype=float)
+        q[:, 0] = 1.0 / np.sqrt(n)
+        beta = 0.0
+        for j in range(1, n):
+            v = x * q[:, j - 1]
+            if j >= 2:
+                v = v - beta * q[:, j - 2]
+            for _ in range(2):
+                v = v - q[:, :j] @ (q[:, :j].T @ v)
+            beta = np.linalg.norm(v)
+            q[:, j] = v / beta
         q = q[:, 1:]
         # Match patsy's sign convention: at row 0, column for degree d
         # should have sign (-1)**d since x[0] < 0.
