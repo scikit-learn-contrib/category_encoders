@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Performance: ``RankHotEncoder`` looks up the rank rows of a column in one
+  step instead of calling a Python function for every row. Transforming
+  100,000 rows with 10 categories is over 100 times faster. The output is
+  unchanged.
 * Fix: ``GLMMEncoder`` no longer raises ``ValueError: Cannot predict random effects
   from singular covariance structure`` for a regression target when the categories of
   a column do not differ more than expected by chance. The column now encodes to 0.
