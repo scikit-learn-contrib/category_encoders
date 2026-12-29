@@ -237,11 +237,22 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         Integer columns that can hold missing values become floats as soon as one is
         missing. The label 1 would then be hashed as '1.0', and a row would get a
         different encoding depending on the other rows it is transformed with.
+        Mixed numeric columns can also promote integers to an inexact dtype,
+        rounding distinct large integer labels to the same value.
         """
         dtypes = [getattr(dtype, 'categories', dtype) for dtype in df.dtypes]
-        if df.isna().any(axis=None) and all(map(pd.api.types.is_integer_dtype, dtypes)):
+        integer_columns = [pd.api.types.is_integer_dtype(dtype) for dtype in dtypes]
+        if df.isna().any(axis=None) and all(integer_columns):
             return df.astype(object).to_numpy()
-        return df.to_numpy()
+
+        values = df.to_numpy()
+        if values.dtype.kind in 'fc' and any(integer_columns):
+            # Take the scalars from the original columns, not the promoted array.
+            # Keep their scalar types too, since hashing uses str(value).
+            values = np.empty(df.shape, dtype=object)
+            for i in range(df.shape[1]):
+                values[:, i] = list(df.iloc[:, i].array)
+        return values
 
     @staticmethod
     def hash_chunk(hash_method: str, np_df: np.ndarray, N: int) -> np.ndarray:

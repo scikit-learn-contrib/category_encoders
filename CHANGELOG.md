@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: ``HashingEncoder`` preserves integer labels when the encoded columns have
+  mixed numeric dtypes. Converting such columns together to floating-point arrays
+  could round distinct large integer labels to the same value before hashing.
+  Encodings change for previously promoted mixed numeric inputs.
+
 * Fix: ``GLMMEncoder`` no longer raises ``ValueError: Cannot predict random effects
   from singular covariance structure`` for a regression target when the categories of
   a column do not differ more than expected by chance. The column now encodes to 0.
