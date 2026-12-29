@@ -52,6 +52,26 @@ class TestMultiClassWrapper(TestCase):
             'The content should be the same regardless whether we pass Numpy or Pandas data type.',
         )
 
+    def test_class_suffix_name_collisions(self):
+        """Two feature/class pairs can produce the same name as a passthrough column."""
+        x = pd.DataFrame(
+            {'dog': list('aabbab'), 'dog_cat': list('ababab'), 'dog_cat_frog': range(6)}
+        )
+        y = ['other', 'cat_frog', 'frog', 'other', 'cat_frog', 'frog']
+        wrapper = PolynomialWrapper(encoders.MEstimateEncoder(m=0))
+
+        expected = pd.DataFrame(
+            {
+                'dog_cat_frog': range(6),
+                'dog_cat_frog#': [2 / 3, 2 / 3, 0, 0, 2 / 3, 0],
+                'dog_cat_cat_frog': [1 / 3] * 6,
+                'dog_frog': [0, 0, 2 / 3, 2 / 3, 0, 2 / 3],
+                'dog_cat_frog##': [1 / 3] * 6,
+            }
+        )
+        pd.testing.assert_frame_equal(wrapper.fit_transform(x, y), expected)
+        pd.testing.assert_frame_equal(wrapper.transform(x.iloc[:2]), expected.iloc[:2])
+
     def test_drop_invariant_per_class(self):
         """A column can be predictive for only one of the binary targets."""
         x = pd.DataFrame({'store': ['A'] * 3 + ['B'] * 3, 'amount': range(6)})

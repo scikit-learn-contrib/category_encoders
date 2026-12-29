@@ -1,6 +1,9 @@
 Unreleased
 ==========
 
+* Fix: ``PolynomialWrapper`` now appends ``#`` to class-suffixed names that collide
+  with passthrough columns or other encoded features.
+
 * Fix: ``GLMMEncoder`` no longer raises ``ValueError: Cannot predict random effects
   from singular covariance structure`` for a regression target when the categories of
   a column do not differ more than expected by chance. The column now encodes to 0.
