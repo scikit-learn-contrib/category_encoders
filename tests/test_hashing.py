@@ -69,6 +69,44 @@ def test_large_integer_labels_with_missing_values_are_hashed_exactly():
     assert_frame_equal(encoder.transform(X).iloc[:2], expected)
 
 
+@pytest.mark.parametrize('max_process', [1, 2])
+@pytest.mark.parametrize(
+    'integer_dtype, other_values',
+    [
+        ('int64', np.array([0.25, 0.25], dtype='float64')),
+        ('uint64', np.array([-1, -1], dtype='int64')),
+        ('int64', np.array([0.1, 0.1], dtype='float32')),
+    ],
+)
+def test_mixed_numeric_columns_hash_integer_labels_exactly(
+    integer_dtype, other_values, max_process
+):
+    """Combining columns must not round distinct integer labels to the same value."""
+    X = pd.DataFrame(
+        {
+            'id': np.array([2**60, 2**60 + 1], dtype=integer_dtype),
+            'other': other_values,
+        },
+        index=[9, 5],
+    )
+    options = {'n_components': 128, 'max_process': max_process}
+    encoder = encoders.HashingEncoder(cols=['id', 'other'], **options)
+    result = encoder.fit_transform(X)
+
+    # Hash the original scalars independently, without pandas converting the
+    # two columns into a single common NumPy dtype.
+    expected = np.zeros((len(X), 128), dtype=int)
+    for row, (label, other) in enumerate(zip(X['id'].array, X['other'].array, strict=True)):
+        for value in (label, other):
+            bucket = int(hashlib.md5(str(value).encode('utf-8')).hexdigest(), 16) % 128
+            expected[row, bucket] += 1
+
+    assert not np.array_equal(expected[0], expected[1])
+    assert_array_equal(result.to_numpy(), expected)
+    assert_index_equal(result.index, X.index)
+    assert_frame_equal(encoder.transform(X.iloc[::-1]), result.iloc[::-1])
+
+
 class TestHashingEncoder(TestCase):
     """Tests for the HashingEncoder."""
 
