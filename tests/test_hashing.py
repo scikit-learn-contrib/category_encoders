@@ -12,6 +12,20 @@ from pandas.testing import assert_frame_equal, assert_index_equal
 import pytest
 
 
+def test_hash_chunk_reuses_buckets_for_repeated_text():
+    """The cache is local to a chunk, while each occurrence still counts."""
+    values = np.array([[1, '1', None], [True, 'True', pd.NA], [1, '1', np.nan]], dtype=object)
+    with patch('category_encoders.hashing.hashlib.sha256', wraps=hashlib.sha256) as digest:
+        for n in (5, 11):
+            expected = np.zeros((3, n), dtype=int)
+            for row, text in enumerate(('1', 'True', '1')):
+                bucket = int(hashlib.new('sha256', text.encode()).hexdigest(), 16) % n
+                expected[row, bucket] = 2
+            actual = encoders.HashingEncoder.hash_chunk('sha256', values, n)
+            assert_array_equal(actual, expected)
+        assert digest.call_count == 4
+
+
 @pytest.mark.parametrize('hash_method', ['md5', 'sha256', 'sm3', 'ripemd160'])
 @pytest.mark.parametrize('return_df', [True, False])
 @pytest.mark.parametrize('max_process', [1, 2])

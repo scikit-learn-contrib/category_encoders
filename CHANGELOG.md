@@ -1,6 +1,9 @@
 Unreleased
 ==========
 
+* Performance: ``HashingEncoder`` reuses bucket indices for repeated values
+  within a chunk, with a bounded cache that is discarded after encoding.
+
 * Fix: ``GLMMEncoder`` no longer raises ``ValueError: Cannot predict random effects
   from singular covariance structure`` for a regression target when the categories of
   a column do not differ more than expected by chance. The column now encodes to 0.
