@@ -15,6 +15,15 @@ import tests.helpers as th
 class TestMultiClassWrapper(TestCase):
     """Tests for the PolynomialWrapper class."""
 
+    def test_fit_rejects_single_class(self):
+        """A training fold with only one observed class cannot produce a contrast."""
+        x = pd.DataFrame({'city': ['a', 'b', 'a', 'b']})
+        y = pd.Series(pd.Categorical(['yes'] * 4, categories=['yes', 'no']))
+        wrapper = PolynomialWrapper(encoders.TargetEncoder())
+
+        with self.assertRaisesRegex(ValueError, 'at least two classes'):
+            wrapper.fit(x, y)
+
     def test_invariance_to_data_types(self):
         """Test that the wrapper is invariant to data types."""
         x = np.array(
