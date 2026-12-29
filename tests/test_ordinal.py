@@ -181,6 +181,30 @@ class TestOrdinalEncoder(TestCase):
                 self.assertListEqual([1, 1, 2, 0], out['col1'].tolist())
                 self.assertListEqual([11, 2, -3, -3], out['col2'].tolist())
 
+    def test_custom_mapping_with_fractional_codes(self):
+        """Fractional codes in a supplied mapping must not be truncated to integers."""
+        codes = {'small': 0.5, 'medium': 1, 'large': 1.5, 'negative': -0.5}
+        train = pd.DataFrame({'size': list(codes)})
+
+        for values in (codes, pd.Series(codes), pd.Series(codes, dtype=object)):
+            with self.subTest(type=type(values).__name__, dtype=getattr(values, 'dtype', None)):
+                enc = encoders.OrdinalEncoder(mapping=[{'col': 'size', 'mapping': values}])
+                result = enc.fit_transform(train)
+                self.assertListEqual([0.5, 1, 1.5, -0.5], result['size'].tolist())
+                pd.testing.assert_frame_equal(enc.inverse_transform(result), train)
+
+                # A row must not be encoded differently because of the other rows.
+                with_unknown = enc.transform(pd.DataFrame({'size': [*codes, 'huge']}))
+                pd.testing.assert_frame_equal(with_unknown.iloc[:-1], result)
+
+    def test_custom_mapping_with_integral_float_codes(self):
+        """A supplied mapping with codes such as 1.0 still encodes to integers."""
+        mapping = [{'col': 'size', 'mapping': {'small': 1.0, 'large': 2.0}}]
+        train = pd.DataFrame({'size': ['small', 'large']})
+        result = encoders.OrdinalEncoder(mapping=mapping).fit_transform(train)
+        self.assertTrue(pd.api.types.is_integer_dtype(result['size']))
+        self.assertListEqual([1, 2], result['size'].tolist())
+
     def test_integers_are_encoded(self):
         """Should encode integers, also negative ones as categories."""
         train = pd.DataFrame({'city': [-1]})

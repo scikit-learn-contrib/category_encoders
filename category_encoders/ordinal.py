@@ -331,11 +331,14 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             values = values.cat.add_categories(nan_identity)
             values = values.fillna(nan_identity)
         values = util.map_missing(values, missing, col_mapping)
+        as_float = values.astype(float)
+        # A supplied mapping can hold codes such as 0.5, which a cast to int would truncate.
+        if (as_float % 1 != 0).any():
+            return as_float
         try:
-            values = values.astype(int)
+            return values.astype(int)
         except ValueError:
-            values = values.astype(float)
-        return values
+            return as_float
 
     @staticmethod
     def _apply_unknown_policy(

@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``OrdinalEncoder`` no longer truncates fractional codes of a supplied ``mapping``
+  to integers. ``{'small': 0.5, 'large': 1.5}`` was encoded as 0 and 1, unless the
+  transformed batch contained an unknown or missing value.
+
 * Fix: ``GLMMEncoder`` no longer raises ``ValueError: Cannot predict random effects
   from singular covariance structure`` for a regression target when the categories of
   a column do not differ more than expected by chance. The column now encodes to 0.
