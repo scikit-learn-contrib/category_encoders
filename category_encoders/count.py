@@ -185,6 +185,8 @@ class CountEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                 X[col] = X[col].mask(unknown, 0)
 
             elif self._handle_unknown[col] == 'error' and unknown.any():
+                if (unknown & ~missing).any():
+                    raise ValueError(util.UNKNOWN_CATEGORY_MESSAGE.format(column=col))
                 raise ValueError(f'Missing data found in column {col} at transform time.')
         return X
 
