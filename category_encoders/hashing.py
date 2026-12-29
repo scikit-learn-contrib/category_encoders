@@ -263,8 +263,11 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         """
         # Calling getattr outside the loop saves some time in the loop
         hasher_constructor = getattr(hashlib, hash_method, partial(hashlib.new, hash_method))
-        # Same when the call to getattr is implicit
-        int_from_bytes = int.from_bytes
+
+        # Cache a bounded number of buckets per chunk. Key on the actual text
+        # being hashed: values like 1 and True compare equal but encode
+        # differently, while 1 and '1' intentionally share a bucket.
+        buckets: dict[str, int] = {}
         result = np.zeros((np_df.shape[0], N), dtype='int')
         for i, row in enumerate(np_df):
             for val in row:
@@ -274,17 +277,15 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                 # still hashed normally. pd.isna returns an array for list-like
                 # cells, so only scalars are checked.
                 if not (pd.api.types.is_scalar(val) and pd.isna(val)):
-                    hasher = hasher_constructor()
-                    # Computes an integer index from the hasher digest. The endianness is
-                    # "big" as the code used to read:
-                    # column_index = int(hasher.hexdigest(), 16) % N
-                    # which is implicitly considering the hexdigest to be big-endian,
-                    # even if the system is little-endian.
-                    # Building the index that way is about 30% faster than using the
-                    # hexdigest.
-                    hasher.update(bytes(str(val), 'utf-8'))
-                    column_index = int_from_bytes(hasher.digest(), byteorder='big') % N
-                    result[i, column_index] += 1
+                    text = str(val)
+                    index = buckets.get(text)
+                    if index is None:
+                        hasher = hasher_constructor()
+                        hasher.update(text.encode('utf-8'))
+                        index = int.from_bytes(hasher.digest(), byteorder='big') % N
+                        if len(buckets) < 1024:
+                            buckets[text] = index
+                    result[i, index] += 1
         return result
 
     def hashing_trick_with_np_parallel(
