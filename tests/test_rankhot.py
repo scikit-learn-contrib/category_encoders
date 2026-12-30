@@ -102,6 +102,21 @@ class TestRankHotEncoder(TestCase):
         tf = enc.transform(train)
         self.assertListEqual(['city_chicago', 'city_st louis'], list(tf.columns))
 
+    def test_rank_names_avoid_other_input_columns(self):
+        """Rank columns must not shadow another encoded input or a passthrough column."""
+        for use_cat_names, name in [(False, 'grade_1'), (True, 'grade_A')]:
+            with self.subTest(use_cat_names=use_cat_names):
+                df = pd.DataFrame(
+                    {'grade': ['A', 'B'], name: ['low', 'high'], name + '#': [10, 20]}
+                )
+                enc = encoders.RankHotEncoder(cols=['grade', name], use_cat_names=use_cat_names)
+                encoded = enc.fit_transform(df)
+
+                self.assertEqual(encoded.columns[0], name + '##')
+                pd.testing.assert_series_equal(encoded[name + '#'], df[name + '#'])
+                np.testing.assert_array_equal(enc.get_feature_names_out(), encoded.columns)
+                pd.testing.assert_frame_equal(enc.inverse_transform(encoded), df)
+
     def test_inverse_transform(self):
         """Test that the inverse transform is the inverse of the transform."""
         enc = encoders.RankHotEncoder(verbose=1)
