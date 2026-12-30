@@ -234,6 +234,41 @@ class TestRankHotEncoder(TestCase):
         self.assertTrue(out.iloc[1].isna().all())
         np.testing.assert_array_equal(out.iloc[2].to_numpy(), [0.0, 0.0])
 
+    def test_all_missing_column_has_no_rank_columns(self):
+        """A column without categories is dropped by transform and restored by its inverse."""
+        train = pd.DataFrame(
+            {'city': [np.nan, np.nan], 'id': [11, 12], 'grade': ['A', 'B']}, index=[7, 3]
+        )
+        for policy in ('return_nan', 'ignore'):
+            with self.subTest(handle_missing=policy):
+                enc = encoders.RankHotEncoder(cols=['grade', 'city'], handle_missing=policy)
+                out = enc.fit_transform(train)
+
+                self.assertListEqual(list(out.columns), ['id', 'grade_1', 'grade_2'])
+                self.assertListEqual(list(enc.get_feature_names_out()), list(out.columns))
+                pd.testing.assert_frame_equal(enc.inverse_transform(out), train)
+
+    def test_all_missing_column_does_not_leak_ordinal_codes(self):
+        """A value first seen at transform does not show up as the unknown code -1."""
+        train = pd.DataFrame({'city': [None, None], 'grade': ['A', 'B']})
+        test = pd.DataFrame({'city': ['unseen', None], 'grade': ['A', 'B']})
+
+        enc = encoders.RankHotEncoder(cols=['city', 'grade'], handle_missing='return_nan')
+        out = enc.fit(train).transform(test)
+        self.assertListEqual(list(out.columns), ['grade_1', 'grade_2'])
+
+        enc.set_params(handle_unknown='error')
+        with self.assertRaises(ValueError):
+            enc.fit(train).transform(test)
+
+    def test_only_missing_columns(self):
+        """Keep the index when none of the input columns produce rank columns."""
+        train = pd.DataFrame({'a': [np.nan, np.nan], 'b': [np.nan, np.nan]}, index=[3, 7])
+        enc = encoders.RankHotEncoder(cols=['b', 'a'], handle_missing='return_nan')
+        out = enc.fit_transform(train)
+        self.assertEqual(out.shape, (2, 0))
+        pd.testing.assert_frame_equal(enc.inverse_transform(out), train)
+
 
 class TestRankHotHardening(TestCase):
     """Hardening tests for RankHotEncoder mutation survivors."""

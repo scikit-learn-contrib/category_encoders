@@ -190,6 +190,10 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         ):
             col = switch.get('col')
             mod = switch.get('mapping')
+            if mod.columns.empty:
+                # an all-missing column has no categories and thus no rank columns
+                input_cols.remove(col)
+                continue
             encode_feature_series = X[col]
 
             unknow_elements = encode_feature_series[encode_feature_series == util.UNKNOWN_SENTINEL]
@@ -269,6 +273,7 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
 
         """
         X, cols = self._inverse_transform_prologue(X_in)
+        missing_cols = {}
 
         for switch, ordinal_mapping in zip(
             self.mapping, self.ordinal_encoder.category_mapping, strict=False
@@ -277,12 +282,15 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             cats = switch.get('mapping')
             if col != ordinal_mapping.get('col'):
                 raise ValueError('Column order of OrdinalEncoder and RankHotEncoder do not match')
+            orig_dtype = ordinal_mapping.get('data_type')
+            if cats.columns.empty:
+                missing_cols[col] = orig_dtype
+                continue
             inv_map = {v: k for k, v in ordinal_mapping.get('mapping').to_dict().items()}
 
             arrs = X[cats.columns]
             reencode = arrs.sum(axis=1).rename(col)
 
-            orig_dtype = ordinal_mapping.get('data_type')
             reencode2 = util.restore_decoded_dtype(
                 reencode.replace(0, np.nan).replace(inv_map), orig_dtype
             )
@@ -295,6 +303,15 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             del cols[first_inex:last_index]
             # the encoded block replaced the original column in place, so restore it there
             cols.insert(first_inex, col)
+
+        # columns without rank columns have no position in the encoded data, so restore
+        # them in input order once all other columns are decoded
+        for position, col in enumerate(self.feature_names_in_):
+            if col in missing_cols:
+                X[col] = util.restore_decoded_dtype(
+                    pd.Series(np.nan, index=X.index), missing_cols[col]
+                )
+                cols.insert(position, col)
 
         X = X.reindex(columns=cols)
 
@@ -316,9 +333,6 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             values: pd.Series = switch.get('mapping').copy(deep=True)
 
             values = values[values > 0]
-
-            if len(values) == 0:
-                continue
 
             index = []
             new_columns = []

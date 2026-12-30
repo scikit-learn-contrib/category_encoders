@@ -1,6 +1,6 @@
 """Validate the test-fold partition required for out-of-fold encoding."""
 
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 import pandas as pd
@@ -67,6 +67,22 @@ def test_non_partition_cv_is_rejected(data, cv):
 
     with pytest.raises(ValueError, match='test folds must include each row exactly once'):
         wrapper.fit_transform(X, y)
+
+
+@pytest.mark.parametrize('train', [[0, 1, 11], [0, 1, -1], np.arange(12) == 11])
+def test_train_test_overlap_is_rejected_before_fitting(data, train):
+    """Even a complete test partition can leak targets into a training fold."""
+    X, y = data
+    cv = Mock()
+    cv.split.return_value = [(np.arange(6, 12), np.arange(6)), (train, np.arange(6, 12))]
+    wrapper = NestedCVWrapper(LeaveOneOutEncoder(), cv=cv)
+
+    with patch.object(
+        LeaveOneOutEncoder, 'fit', autospec=True, side_effect=LeaveOneOutEncoder.fit
+    ) as fit:
+        with pytest.raises(ValueError, match='train and test rows must be disjoint'):
+            wrapper.fit_transform(X, y)
+        fit.assert_not_called()
 
 
 def test_invalid_cv_is_rejected_before_fitting(data):
@@ -142,11 +158,21 @@ def test_array_output_preserves_fold_means_and_row_order(data, array_input):
     np.testing.assert_array_equal(test_out, encoder.fit(features, y).transform(features))
 
 
-def test_array_output_rejects_different_features_of_equal_width():
+@pytest.mark.parametrize('return_df', [True, False])
+def test_rejects_different_features_of_equal_width(return_df):
     """Two folds can each keep one column without keeping the same column."""
     X = pd.DataFrame({'a': list('aaaabbcc'), 'b': list('bbccaaaa')})
-    encoder = LeaveOneOutEncoder(drop_invariant=True, return_df=False)
+    encoder = LeaveOneOutEncoder(drop_invariant=True, return_df=return_df)
     wrapper = NestedCVWrapper(encoder, cv=KFold(n_splits=2))
 
     with pytest.raises(ValueError, match='same features'):
         wrapper.fit_transform(X, [0, 0, 1, 1] * 2)
+
+
+def test_rejects_feature_kept_only_by_full_fit():
+    """A category can be constant in each training fold but vary in the full data."""
+    X = pd.DataFrame({'cat': list('aaaabbbb'), 'row': range(8)})
+    wrapper = NestedCVWrapper(LeaveOneOutEncoder(drop_invariant=True), cv=KFold(n_splits=2))
+
+    with pytest.raises(ValueError, match='same features'):
+        wrapper.fit_transform(X, [0, 0, 0, 1, 0, 1, 1, 1])

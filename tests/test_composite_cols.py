@@ -142,6 +142,24 @@ class TestCompositeCols(TestCase):
         with self.assertRaises(ValueError):
             composite.fit(X, y)
 
+    def test_separator_collision_with_fitted_value_raises_at_transform(self):
+        """An unseen combination joining to a fitted value must not reuse its encoding."""
+        X = pd.DataFrame({'product': ['a|b', 'a|b', 'x', 'x'], 'color': ['c', 'c', 'y', 'y']})
+        y = pd.Series([1, 1, 0, 0])
+        composite = encoders.TargetEncoder(
+            cols=[], composite_cols=[('product', 'color')], min_samples_leaf=1, smoothing=0.01
+        )
+        composite.fit(X, y)
+
+        # ('a', 'b|c') was never fitted, but joins to the fitted 'a|b|c'
+        X_new = pd.DataFrame({'product': ['a'], 'color': ['b|c']})
+        with self.assertRaises(ValueError):
+            composite.transform(X_new)
+
+        # the fitted combination itself still transforms normally
+        result = composite.transform(X.head(1))
+        self.assertAlmostEqual(result['product|color'].iloc[0], 1.0)
+
     def test_refit_resets_composite_state(self):
         """Refitting rebuilds the composite state instead of appending to it."""
         X, y = make_dataset()

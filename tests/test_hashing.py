@@ -44,6 +44,31 @@ def test_available_hash_methods(hash_method, return_df, max_process):
     assert_frame_equal(df, before)
 
 
+@pytest.mark.parametrize('max_process', [1, 2])
+@pytest.mark.parametrize('dtype', ['Int64', 'UInt64', pd.CategoricalDtype([1, 2, 3])])
+def test_integer_labels_do_not_depend_on_missing_values_in_the_batch(dtype, max_process):
+    """A missing value must not change how the other integers are hashed."""
+    X = pd.DataFrame({'zip': pd.Series([1, 2, 3, None], dtype='Int64').astype(dtype)})
+    encoder = encoders.HashingEncoder(cols=['zip'], n_components=32, max_process=max_process)
+    encoder.fit(X)
+
+    result = encoder.transform(X)
+
+    plain = encoder.transform(pd.DataFrame({'zip': [1, 2, 3]}))
+    assert_frame_equal(result.iloc[:3], plain)
+    assert_frame_equal(encoder.transform(X.iloc[:3]), plain)
+    assert not result.iloc[3].any()
+
+
+def test_large_integer_labels_with_missing_values_are_hashed_exactly():
+    """Neighbouring integers above 2**53 are the same number once they are floats."""
+    X = pd.DataFrame({'id': pd.array([2**60, 2**60 + 1, None], dtype='Int64')})
+    encoder = encoders.HashingEncoder(cols=['id'], n_components=32, max_process=1).fit(X)
+
+    expected = encoder.transform(pd.DataFrame({'id': [2**60, 2**60 + 1]}))
+    assert_frame_equal(encoder.transform(X).iloc[:2], expected)
+
+
 class TestHashingEncoder(TestCase):
     """Tests for the HashingEncoder."""
 
@@ -308,7 +333,7 @@ def test_parallel_matches_serial_output():
     assert_frame_equal(parallel, serial)
 
 
-@pytest.mark.parametrize('n_components', [0, -1, 2.5, '8', None])
+@pytest.mark.parametrize('n_components', [True, 0, -1, 2.5, '8', None])
 def test_hashing_invalid_n_components(n_components):
     X = pd.DataFrame({'a': ['x', 'y', 'z']})
     encoder = encoders.HashingEncoder(cols=['a'], n_components=n_components)
@@ -413,3 +438,23 @@ def test_nan_string_is_not_missing(max_process):
     for i in range(1, 5):
         assert not out[i].any(), f'missing marker at row {i} should be all-zero'
         assert not (out[0] == out[i]).all(), "'nan' must not equal a missing marker"
+
+
+@pytest.mark.parametrize('max_process', [1, 2])
+def test_list_like_cells_are_hashed(max_process):
+    """List-like cells are hashed from their string form, as before #657.
+
+    ``pd.isna`` returns an array for a list or a numpy array, so it cannot be
+    used directly as the missing-value condition for such cells.
+    """
+    values = [[1, 2], [], np.array([3, 4]), ('a', 'b')]
+    df = pd.DataFrame({'cat': pd.Series(values + [None], dtype=object)})
+
+    encoder = encoders.HashingEncoder(n_components=8, max_process=max_process)
+    out = encoder.fit_transform(df).to_numpy()
+
+    expected = np.zeros((len(df), 8), dtype=int)
+    for row, value in enumerate(values):
+        bucket = int(hashlib.md5(str(value).encode('utf-8')).hexdigest(), 16) % 8
+        expected[row, bucket] = 1
+    assert_array_equal(out, expected)

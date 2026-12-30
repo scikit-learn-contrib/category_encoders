@@ -1,9 +1,133 @@
 Unreleased
 ==========
 
+* Fix: ``GLMMEncoder`` no longer raises ``ValueError: Cannot predict random effects
+  from singular covariance structure`` for a regression target when the categories of
+  a column do not differ more than expected by chance. The column now encodes to 0.
+
+* Fix: ``CatBoostEncoder`` and ``LeaveOneOutEncoder`` no longer raise ``TypeError``
+  on pandas 3 when none of the categories in a nullable integer or boolean column
+  were seen in ``fit``, for example when predicting a single row with a new ID. The
+  encoded columns are now always ``float64``, as in the other target encoders.
+* Fix: missing datetime, timedelta and period values are no longer encoded as an
+  unknown category when every value in the transformed batch is missing, for
+  example when a single row is scored. ``CountEncoder``, ``OrdinalEncoder`` and
+  the encoders that use it returned a different encoding than for the same row in
+  a larger batch, and ``handle_unknown='error'`` raised.
+* Fix: the ``independent`` model of ``JamesSteinEncoder`` (the default) now shrinks
+  categories with a single observation, or with a few equal ones. Their variance
+  was taken as 0, so they were encoded as their own target. The variance within
+  the categories is now pooled, and the variance between the categories gives less
+  weight to rare ones. Before, many rare categories could hide the differences
+  between the frequent ones. The fitted output values change for every user of the
+  default model.
+
+* Test: restore ``test_drop_invariant_per_class`` regression coverage for
+  ``PolynomialWrapper``, ensuring columns that are invariant for only some of
+  the binary targets are dropped per class while unencoded columns and exact
+  encoded values are preserved. Coverage originally contributed by
+  @githubber-me in #605.
+
+* Fix: ``examples/encoding_examples.py`` now fits categorical encoders and scaling
+  within each cross-validation fold, preventing supervised encoders from using
+  validation-fold targets during evaluation.
+
+* Fix: ``OneHotEncoder`` no longer returns zero columns for a column that was
+  all missing at fit time. The column previously encoded to nothing, so
+  ``transform`` output had the wrong width and ``inverse_transform`` raised.
+  All-missing columns now round-trip, restoring ``MISSING_SENTINEL`` on decode.
+
+* Fix: ``TargetEncoder`` with a dataframe ``hierarchy`` now raises a
+  ``ValueError`` when the hierarchy has no rows for some index labels of ``X``.
+  The rows are matched by index, so a mismatch silently encoded every row as
+  NaN or dropped the hierarchy levels.
+
+* Fix: ``PolynomialWrapper`` returns a NumPy array when the wrapped encoder has
+  ``return_df=False``. It raised an ``IndexError`` before.
+
+* Fix: cloning a fitted ``OrdinalEncoder`` no longer carries over the learned
+  mapping. The clone took it for a supplied mapping and never refit, so
+  cross-validating a pipeline that had been fitted before encoded categories
+  missing from that earlier fit as unknown.
+
+* Fix: ``TargetEncoder`` now computes the global and per-group means of
+  low-precision floating-point targets in double precision. Intermediate
+  sums could lose small values or overflow even when the means were finite.
+* Fix: ``RankHotEncoder`` with ``handle_missing="return_nan"`` or ``"ignore"``
+  now drops a column that was entirely missing at fit time instead of returning
+  its internal ordinal codes, and ``inverse_transform`` restores it instead of
+  raising.
+* Fix: ``HashingEncoder`` hashes list-like cells (lists, numpy arrays) again
+  instead of raising ``ValueError``. The missing-value check added for #653
+  called ``pd.isna`` on every cell, which returns an array for list-like
+  values; it now only applies to scalars.
+* Fix: ``NestedCVWrapper`` now checks DataFrame columns against the full fit
+  as it does for NumPy output. With ``drop_invariant=True``, different folds
+  could silently introduce NaNs or leave training and prediction with
+  different features.
+* Fix: ``CountEncoder`` preserves large integer labels in batches with missing
+  values, including when ``min_group_size`` is enabled. Rounding could assign
+  the wrong count or raise ``InvalidIndexError`` with ``handle_missing='return_nan'``.
+* Fix: ``PolynomialWrapper`` now works with ``SummaryEncoder`` and with encoders
+  that use ``composite_cols``. It selected the encoded columns by their input
+  names, which these encoders don't keep, and raised a ``KeyError``.
+* Fix: ``PolynomialWrapper`` passes columns that were not present at fit time
+  through unchanged again. They were encoded like features, once per class.
+* Fix: ``JamesSteinEncoder(model='binary')`` now always finds the spread of the
+  log-odds ratios between categories. The search could stop at its starting
+  point, mostly with many categories. Every category was then encoded close to
+  the mean, as if the feature had no effect.
+* Fix: ``WOEEncoder`` and ``JamesSteinEncoder(model='binary')`` no longer raise
+  ``TypeError`` on pandas 3 when the target has a pyarrow integer or floating
+  dtype, for example after ``pd.read_csv(..., dtype_backend='pyarrow')``.
+* CI: pull requests that change files under ``category_encoders/`` or
+  ``tests/`` must now include a ``CHANGELOG.md`` entry (or carry the
+  ``no-changelog`` label for test-only changes). The check runs as a step in
+  the existing lint job; a changelog checkbox was added to the pull-request
+  template and guidance to ``CONTRIBUTING.md``.
+
+* Fix: ``LeaveOneOutEncoder`` no longer casts the target to ``float`` before
+  summing, in fit and in transform. The eager cast silently rounded int64
+  targets above 2**53 before any grouped sum was computed, collapsing
+  categories whose sums differ beyond float64 precision. The target is now
+  widened only when a grouped sum could overflow int64, through the shared
+  ``prepare_target_for_sum`` helper; outputs for existing dtypes are unchanged.
+
+* Fix: ``JamesSteinEncoder``'s log-odds path now widens the target through
+  ``prepare_target_for_sum`` before computing global and per-category sums,
+  matching the other sum-based encoders' overflow protection.
+
+* Fix: passing a single-column list of lists as the target (e.g.
+  ``[[1, 2.5, 3.7]]``) no longer raises pandas' raw ``ValueError: Trying to
+  coerce float values to integers``. That branch now infers the dtype like
+  the flat-list form, keeping the first element's type only when inference
+  lands on object (e.g. mixed signed/unsigned numpy integer scalars).
+
+* Fix: ``HashingEncoder`` now rejects a boolean ``n_components`` (e.g. ``True``)
+  at fit time with a ``ValueError``. Previously the bool passed validation and
+  failed later with a cryptic ``TypeError`` from ``numpy.zeros`` inside the
+  multiprocessing path. ``BaseNEncoder.base`` and ``HashingEncoder.n_components``
+  now validate through a shared ``validate_positive_int`` helper, keeping the
+  existing ``'base'`` error message unchanged.
+
+* Test: the cross-encoder conformance suite now pins numeric and
+  missing-representation edge cases across every encoder: integer labels
+  beyond 2**53 stay distinct through fit+transform and from missing
+  sentinels, float16/float32 targets are not narrowed, list-of-lists and
+  reordered/extra-column transform inputs restore the fitted column order
+  and feature names, a single-category column keeps its unknown indicator,
+  and all pandas missing markers (``None``, ``np.nan``, ``pd.NA``,
+  ``pd.NaT``) encode identically while a literal ``'nan'`` string stays a
+  distinct category (``HashingEncoder`` included, per its all-zero-row
+  semantics).
+
 * Fix: ``MEstimateEncoder`` now widens low-precision floating targets and
   integer targets at risk of overflow before summing. Overflow could produce
   infinite encodings or reverse the sign of a category estimate.
+
+* Fix: ``NestedCVWrapper`` now rejects splits that use a held-out row for
+  training in the same fold. Such splits could leak the row's target into
+  its out-of-fold encoding even when every row was held out exactly once.
 
 * Fix: ``BaseEncoder`` ``min_group_size`` lumping now handles nullable numeric
   dtypes (``Int64``, ``UInt64``, ``Float64``) containing ``pd.NA``. Previously
@@ -161,6 +285,17 @@ Unreleased
 * Fix: ``BaseNEncoder`` now validates ``base`` as a positive integer,
   raising a clear ``ValueError`` for invalid values instead of failing
   later with a cryptic error.
+* Fix: ``HashingEncoder`` hashes the labels of integer columns the same way whether or
+  not the batch has missing values. A missing value in a nullable integer or integer
+  categorical column turned the others into floats, so ``1`` was hashed as ``1.0`` and a
+  row could get a different encoding on its own than in a batch. Integers above 2**53
+  could also be rounded to the same label. Encodings of such columns change in batches
+  with missing values; models trained on them should be refitted.
+
+* Fix: ``BinaryEncoder``, ``GrayEncoder`` and ``BaseNEncoder`` no longer count
+  the reserved missing-value code as a category when ``handle_missing`` is
+  ``'return_nan'`` or ``'error'``. It could add an output column that was always
+  zero, for example three columns instead of two for three categories.
 
 v.2.13.0
 =
@@ -391,6 +526,12 @@ v.2.13.0
 * Fix: ``CountEncoder`` no longer raises ``InvalidIndexError`` on integer columns
   holding labels above 2**53. Fitting cast the labels to float64, which merged
   neighbouring values such as ``2**62`` and ``2**62 + 1`` into one duplicate key (#616).
+
+* Fix: ``transform`` no longer silently encodes a composite member combination
+  that was not seen at fit time with the value of a fitted combination, when
+  the ``'|'`` separator occurs in the data (``('a', 'b|c')`` at transform time
+  joining to the fitted ``('a|b', 'c')``). Such collisions now raise a
+  ``ValueError``.
 
 v.2.11.2
 ========

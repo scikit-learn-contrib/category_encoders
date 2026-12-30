@@ -102,6 +102,18 @@ class TestTargetEncoder(TestCase):
             },
         }
 
+    def test_float32_means_match_float64(self):
+        """Accumulate both the prior and the category means in double precision."""
+        train = pd.DataFrame({'group': ['a', 'a', 'a', 'b', 'b']})
+        test = pd.DataFrame({'group': ['a', 'b', 'new']})
+        for values in ([2**24, 1, -(2**24), 0, 0], [2**127, 2**127, 2**127, 0, 0]):
+            with self.subTest(values=values):
+                y = np.array(values, dtype=np.float32)
+                encoder = encoders.TargetEncoder(cols=['group'], min_samples_leaf=3, smoothing=1)
+                expected = encoder.fit(train, y.astype(float)).transform(test)
+                actual = encoder.fit(train, y).transform(test)
+                np.testing.assert_allclose(actual['group'], expected['group'])
+
     def test_aligned_missing_index_labels(self):
         """Missing index labels must match positionally, just like ordinary row labels."""
         X = pd.DataFrame({'city': ['a', 'a', 'b', 'b']})
@@ -537,6 +549,29 @@ class TestTargetEncoder(TestCase):
                 hierarchy=X[HIER_cols],
                 cols=['postcode'],
             )
+
+    def test_hierarchy_columnwise_index_mismatch(self):
+        """Test that a columnwise hierarchy without rows for all of X raises an error."""
+        X = pd.DataFrame({'c': ['a', 'a', 'b', 'b', 'c', 'c', 'd', 'd']})
+        y = pd.Series([1.0, 2.0, 3.0, 4.0, 10.0, 11.0, 12.0, 13.0])
+        hierarchy = pd.DataFrame({'HIER_c_1': ['P', 'P', 'P', 'P', 'Q', 'Q', 'Q', 'Q']})
+        params = {'cols': ['c'], 'min_samples_leaf': 2, 'smoothing': 1.0}
+        expected = encoders.TargetEncoder(hierarchy=hierarchy, **params).fit_transform(X, y)
+
+        index = pd.Index(range(10, 18))
+        X_shifted, y_shifted = X.set_index(index), y.set_axis(index)
+        for bad_hierarchy in (hierarchy, hierarchy.set_index(index).iloc[:4]):
+            with self.subTest(index=bad_hierarchy.index):
+                enc = encoders.TargetEncoder(hierarchy=bad_hierarchy, **params)
+                with self.assertRaisesRegex(ValueError, 'hierarchy'):
+                    enc.fit(X_shifted, y_shifted)
+
+        # Rows are matched by index label, so extra or reordered hierarchy rows are fine.
+        extra = pd.concat([hierarchy.set_index(index).iloc[::-1], hierarchy])
+        result = encoders.TargetEncoder(hierarchy=extra, **params).fit_transform(
+            X_shifted, y_shifted
+        )
+        np.testing.assert_allclose(result['c'].to_numpy(), expected['c'].to_numpy())
 
     def test_hierarchy_mapping_no_cols(self):
         """Test that an error is raised when the hierarchy is given but no columns to encode."""

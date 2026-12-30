@@ -95,11 +95,15 @@ Note that this wrapper deliberately steps outside the usual scikit-learn isolati
 cloning no longer produces a fresh, independent copy, so use it only when a shared global
 fit is really what you want.
 
-Why the encoders themselves do not implement ``__sklearn_clone__``
-------------------------------------------------------------------
+Why the encoders themselves do not keep their fit when cloned
+-------------------------------------------------------------
 
 Implementing ``__sklearn_clone__`` on the encoders to return the fitted instance would
 break the clone-is-unfitted guarantee for every other consumer: the clones that
 cross-validation, grid search, and pipelines create would silently share fitted state and
 leak information between folds. If you need a shared fit, make that explicit in your own
 wrapper, as shown above.
+
+``OrdinalEncoder`` does implement ``__sklearn_clone__``, for the opposite reason: ``fit`` stores
+the learned mapping in the ``mapping`` constructor parameter, and the method drops it so that the
+clone is unfitted. A mapping you supplied yourself is kept.

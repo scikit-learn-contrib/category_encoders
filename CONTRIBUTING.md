@@ -40,6 +40,7 @@ Guidelines
  2. Write detailed docstrings in numpy format
  3. Support pandas dataframes and numpy arrays as inputs
  4. Write tests
+ 5. Add an entry under ``Unreleased`` in ``CHANGELOG.md`` for any change to ``category_encoders/`` or ``tests/`` — CI fails otherwise (the ``no-changelog`` label exempts test-only PRs).
 
 Styleguide: 
 

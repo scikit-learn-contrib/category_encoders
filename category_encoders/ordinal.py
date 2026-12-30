@@ -129,6 +129,7 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
 
     prefit_ordinal = False
     encoding_relation = util.EncodingRelation.ONE_TO_ONE
+    _learned_mapping = None
 
     def __init__(
         self,
@@ -166,6 +167,18 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         """The underlying category mapping."""
         return self.mapping
 
+    def __sklearn_clone__(self) -> 'OrdinalEncoder':
+        """Clone the encoder without a mapping learned by ``fit``.
+
+        ``fit`` stores the learned mapping in the ``mapping`` constructor parameter, so the default
+        clone would take it for a supplied mapping and never refit.
+        """
+        cloned = super().__sklearn_clone__()
+        if self.mapping is self._learned_mapping:
+            cloned.mapping = None
+            cloned.mapping_supplied = False
+        return cloned
+
     def _fit(self, X: pd.DataFrame, y: pd.Series | None = None, **kwargs) -> None:
         # reset mapping in case of refit
         if self.mapping_supplied:
@@ -178,7 +191,7 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             handle_missing=self.handle_missing,
             index_start=self.index_start,
         )
-        self.mapping = categories
+        self.mapping = self._learned_mapping = categories
 
     def _transform(self, X: pd.DataFrame) -> pd.DataFrame:
         X, _ = self.ordinal_encoding(
@@ -301,6 +314,7 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
     @staticmethod
     def _map_column(values: pd.Series, col_mapping: pd.Series) -> pd.Series:
         """Map one column through its fitted category-to-code mapping."""
+        missing = values.isna()
         # Convert to object to accept np.nan (dtype string doesn't)
         # fillna changes None and pd.NA to np.nan
         if PANDAS_MAJOR >= 3:
@@ -316,6 +330,7 @@ class OrdinalEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             nan_identity = col_mapping.loc[col_mapping.index.isna()].array[0]
             values = values.cat.add_categories(nan_identity)
             values = values.fillna(nan_identity)
+        values = util.map_missing(values, missing, col_mapping)
         try:
             values = values.astype(int)
         except ValueError:

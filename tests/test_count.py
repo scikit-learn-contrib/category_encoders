@@ -463,3 +463,26 @@ class TestCountEncoder(TestCase):
         out = enc.fit_transform(X_fit)
 
         self.assertListEqual(out['col'].tolist(), [2, 1, 2, 2, 2])
+
+    def test_large_int_labels_with_missing_transform_values(self):
+        """A missing row must not round known or unseen integer labels in the same batch."""
+        big = 2**62
+        X_fit = pd.DataFrame({'col': [big, big, big, big + 1, big + 1, 7, 8]})
+        X = pd.DataFrame({'col': pd.Series([big + 1, None, big, big + 2], dtype=object)})
+
+        # With pooling enabled, 7 and 8 are grouped at fit but absent from this batch.
+        for min_group_size in (None, 2):
+            with self.subTest(min_group_size=min_group_size):
+                enc = encoders.CountEncoder(cols=['col'], min_group_size=min_group_size)
+                enc.fit(X_fit)
+
+                self.assertListEqual(enc.transform(X)['col'].tolist(), [2, 0, 3, 0])
+
+    def test_large_int_labels_with_return_nan(self):
+        """Adding a missing key at fit time must not round integer labels."""
+        big = 2**62
+        enc = encoders.CountEncoder(cols=['col'], handle_missing='return_nan')
+        enc.fit(pd.DataFrame({'col': [big, big + 1, big]}))
+
+        X = pd.DataFrame({'col': pd.Series([big + 1, None, big], dtype=object)})
+        np.testing.assert_array_equal(enc.transform(X)['col'], [1, np.nan, 2])

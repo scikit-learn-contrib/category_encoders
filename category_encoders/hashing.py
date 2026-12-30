@@ -194,8 +194,7 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         self.hash_method = hash_method
 
     def _fit(self, X, y=None, **kwargs):
-        if not isinstance(self.n_components, (int, np.integer)) or self.n_components < 1:
-            raise ValueError('n_components must be a positive integer')
+        util.validate_positive_int(self.n_components, 'n_components')
 
     def _transform(self, X, override_return_df=False):
         """Perform the transformation to new categorical data.
@@ -232,6 +231,19 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         return X
 
     @staticmethod
+    def _to_numpy(df: pd.DataFrame) -> np.ndarray:
+        """Convert the dataframe to an array without turning integers into floats.
+
+        Integer columns that can hold missing values become floats as soon as one is
+        missing. The label 1 would then be hashed as '1.0', and a row would get a
+        different encoding depending on the other rows it is transformed with.
+        """
+        dtypes = [getattr(dtype, 'categories', dtype) for dtype in df.dtypes]
+        if df.isna().any(axis=None) and all(map(pd.api.types.is_integer_dtype, dtypes)):
+            return df.astype(object).to_numpy()
+        return df.to_numpy()
+
+    @staticmethod
     def hash_chunk(hash_method: str, np_df: np.ndarray, N: int) -> np.ndarray:
         """Perform hashing on the given numpy array.
 
@@ -259,8 +271,9 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                 # All missing markers (None, np.nan, pd.NA, pd.NaT) map to the
                 # all-zero row instead of being hashed as ordinary values
                 # (issue #653). A literal 'nan' string is not missing and is
-                # still hashed normally.
-                if not pd.isna(val):
+                # still hashed normally. pd.isna returns an array for list-like
+                # cells, so only scalars are checked.
+                if not (pd.api.types.is_scalar(val) and pd.isna(val)):
                     hasher = hasher_constructor()
                     # Computes an integer index from the hasher digest. The endianness is
                     # "big" as the code used to read:
@@ -295,7 +308,7 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         """
         if hashing_method is None:
             hashing_method = self.hash_method
-        np_df = df.to_numpy()
+        np_df = self._to_numpy(df)
         ctx = multiprocessing.get_context(self.process_creation_method)
 
         with ProcessPoolExecutor(max_workers=self.max_process, mp_context=ctx) as executor:
@@ -333,7 +346,7 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         """
         if hashing_method is None:
             hashing_method = self.hash_method
-        np_df = df.to_numpy()
+        np_df = self._to_numpy(df)
 
         result = HashingEncoder.hash_chunk(hashing_method, np_df, N)
 

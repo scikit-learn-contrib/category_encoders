@@ -216,9 +216,9 @@ class TestJamesSteinHardening(TestCase):
 
         Locks _train_independent: the smoothing = i_var / (global_var + i_var)
         * (unique_cnt - 3) / (unique_cnt - 1) shrinkage formula, where i_var is
-        the squared standard error var(y) / count(y) of a category mean and
-        global_var is the variance of the category means minus the mean of
-        i_var; mutants of
+        the squared standard error of a category mean, from the pooled variance
+        within the categories. The counts are equal here, so global_var is the
+        variance of the category means minus i_var; mutants of
         the operators and counts in that block shift the estimates away from
         these values.
         """
@@ -228,7 +228,7 @@ class TestJamesSteinHardening(TestCase):
              2.0, 1.0, 0.5, 1.0, 2.5, 3.0, 3.5, 2.0, 1.5, 2.5]
         )
         out = encoders.JamesSteinEncoder(model='independent').fit_transform(X, y)
-        expected = [1.92401961, 1.86157025, 1.66741877, 2.11390102, 2.36148649]
+        expected = [1.92420635, 1.86071429, 1.67023810, 2.11468254, 2.30515873]
         np.testing.assert_allclose(out['cat'], np.tile(expected, 4), atol=1e-6)
 
     def test_independent_model_matches_james_stein_for_equal_counts(self):
@@ -277,6 +277,53 @@ class TestJamesSteinHardening(TestCase):
             return (means[label] - estimate) / (means[label] - prior)
 
         self.assertLess(shrinkage('big'), shrinkage('small'))
+
+    def test_independent_model_shrinks_uncertain_categories(self):
+        """Categories without a variance estimate of their own are shrunk the hardest.
+
+        The variance of a single observation is undefined and that of two equal
+        observations is 0, but their means are the least certain ones.
+        """
+        X = pd.Series(['one'] + ['two'] * 2 + ['a'] * 50 + ['b'] * 50 + ['c'] * 50)
+        y = pd.Series([1] * 3 + [1, 0] * 25 + [1, 0, 0, 0, 0] * 10 + [1, 1, 1, 1, 0] * 10)
+        out = encoders.JamesSteinEncoder(model='independent').fit_transform(X.to_frame('x'), y)
+        out = out['x'].groupby(X).first()
+        means = y.groupby(X).mean()
+        shrinkage = (means - out) / (means - y.mean())
+
+        self.assertGreater(shrinkage['one'], 0.2)
+        self.assertGreater(shrinkage['one'], shrinkage['two'])
+        self.assertGreater(shrinkage['two'], 10 * shrinkage[['b', 'c']].max())
+
+    def test_independent_model_keeps_signal_next_to_rare_categories(self):
+        """The noise of many rare categories does not hide the frequent ones.
+
+        The means of rare categories say little about the variance of the true means.
+        With equal weights for all categories, that variance is lost in their noise,
+        and the frequent categories are encoded as the prior.
+        """
+        rng = np.random.RandomState(0)
+        ones = {'a': 60, 'b': 80, 'c': 100, 'd': 120, 'e': 140}
+        X = pd.Series(np.repeat(list(ones) + [f'rare_{i}' for i in range(300)],
+                                [200] * len(ones) + [2] * 300))
+        y = pd.Series(np.concatenate([[1] * n + [0] * (200 - n) for n in ones.values()]
+                                     + [rng.randint(0, 2, 600)]))
+        out = encoders.JamesSteinEncoder(model='independent').fit_transform(X.to_frame('x'), y)
+        out = out['x'].groupby(X).first()
+
+        np.testing.assert_allclose(out[list(ones)], [0.3, 0.4, 0.5, 0.6, 0.7], atol=0.05)
+
+    def test_independent_model_follows_scale_of_target(self):
+        """Scaling and shifting the target scales and shifts the encoding."""
+        rng = np.random.RandomState(0)
+        X = pd.DataFrame({'x': rng.randint(0, 40, 200).astype(str)})
+        y = pd.Series(rng.normal(size=200) + X['x'].astype(int) / 20)
+        out = encoders.JamesSteinEncoder().fit_transform(X, y)['x']
+        self.assertGreater((out - y.groupby(X['x']).transform('mean')).abs().max(), 0.1)
+        for scale, shift in ((1e-9, 0), (1e9, 0), (1, 100)):
+            with self.subTest(scale=scale, shift=shift):
+                scaled = encoders.JamesSteinEncoder().fit_transform(X, y * scale + shift)['x']
+                np.testing.assert_allclose((scaled - shift) / scale, out, rtol=1e-6, atol=1e-9)
 
     def test_pooled_model_golden_values(self):
         """Pooled-variance model estimates match captured golden values.
@@ -344,14 +391,48 @@ class TestJamesSteinHardening(TestCase):
         y_other = pd.Series([1, 1, 1, 0] * 5)
         expected = encoders.JamesSteinEncoder(model='binary').fit_transform(X, y)
 
-        minimize = scipy.optimize.minimize
+        brentq = scipy.optimize.brentq
 
-        def minimize_then_fit_other(*args, **kwargs):
-            result = minimize(*args, **kwargs)
-            with patch.object(scipy.optimize, 'minimize', minimize):
+        def solve_then_fit_other(*args, **kwargs):
+            result = brentq(*args, **kwargs)
+            with patch.object(scipy.optimize, 'brentq', brentq):
                 encoders.JamesSteinEncoder(model='binary').fit(X_other, y_other)
             return result
 
-        with patch.object(scipy.optimize, 'minimize', minimize_then_fit_other):
+        with patch.object(scipy.optimize, 'brentq', solve_then_fit_other):
             out = encoders.JamesSteinEncoder(model='binary').fit_transform(X, y)
         pd.testing.assert_frame_equal(out, expected)
+
+    def test_binary_model_finds_spread_between_categories(self):
+        """The between-category spread is found for any number of categories.
+
+        The search for sigma could stop at its starting point near zero. The
+        encoding then kept about 2 % of the spread of the log-odds ratios.
+        """
+        n = 20
+        for k in (10, 50, 100, 200):
+            with self.subTest(categories=k):
+                positives = np.linspace(2, 18, k).round().astype(int)
+                X = pd.DataFrame({'cat': np.repeat(np.arange(k), n)})
+                y = pd.Series((np.tile(np.arange(n), k) < np.repeat(positives, n)).astype(int))
+                encoder = encoders.JamesSteinEncoder(cols=['cat'], model='binary')
+                encoded = encoder.fit_transform(X, y)['cat'].to_numpy()[::n]
+
+                rest = y.sum() - positives
+                rest_count = n * (k - 1)
+                log_odds_ratio = np.log(
+                    (positives + 0.5)
+                    * (rest_count - rest + 0.5)
+                    / ((n - positives + 0.5) * (rest + 0.5))
+                )
+                kept = encoded.std() / log_odds_ratio.std()
+                self.assertGreater(kept, 0.7)
+                self.assertLess(kept, 0.85)
+
+    def test_binary_model_shrinks_noise(self):
+        """Differences no larger than the sampling noise are almost removed."""
+        X = pd.DataFrame({'cat': np.repeat(np.arange(50), 20)})
+        positives = np.tile([9, 10, 11, 10, 10], 10)
+        y = pd.Series((np.tile(np.arange(20), 50) < np.repeat(positives, 20)).astype(int))
+        out = encoders.JamesSteinEncoder(cols=['cat'], model='binary').fit_transform(X, y)
+        self.assertLess(out['cat'].abs().max(), 0.02)

@@ -112,6 +112,19 @@ class TestUtils(TestCase):
         _ = convert_input_vector([[]], [])
         _ = convert_input_vector(pd.DataFrame(), [])
 
+    def test_convert_input_vector_int_first_mixed_list_infers_float(self):
+        """A single-column list starting with an int infers float like a flat list.
+
+        The branch used to pin ``dtype=type(values[0])``, so
+        ``[[1, 2.5, 3.7]]`` raised pandas' raw 'Trying to coerce float values
+        to integers' ``ValueError`` instead of inferring (#652's sibling).
+        """
+        result = convert_input_vector([[1, 2.5, 3.7]], [2, 3, 4])
+        self.assertTrue(isinstance(result, pd.Series))
+        self.assertTrue(pd.api.types.is_float_dtype(result))
+        self.assertEqual(result.tolist(), [1.0, 2.5, 3.7])
+        np.testing.assert_array_equal(result.index, [2, 3, 4])
+
     def test_convert_inputs(self):
         """Test the convert_inputs function."""
         aindex = [2, 4, 5]
