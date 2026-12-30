@@ -326,7 +326,8 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
 
         """
         mapping = []
-        found_column_names: set[str] = set()
+        # Transform keeps all input columns until every rank block has been built.
+        used_names = set(self.feature_names_in_)
 
         for switch in self.ordinal_encoder.mapping:
             col: str = switch.get('col')
@@ -338,15 +339,9 @@ class RankHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             new_columns = []
 
             for cat_name, class_ in values.items():
-                if self.use_cat_names:
-                    n_col_name = util.get_unique_column_name(
-                        f'{col}_{cat_name}', found_column_names
-                    )
-                else:
-                    n_col_name = f'{col}_{class_}'
-
+                suffix = cat_name if self.use_cat_names else class_
                 index.append(class_)
-                new_columns.append(n_col_name)
+                new_columns.append(util.get_unique_column_name(f'{col}_{suffix}', used_names))
 
             base_matrix = np.tril(np.ones((len(index), len(index)), dtype=int))
             base_df = pd.DataFrame(data=base_matrix, columns=new_columns, index=index)
