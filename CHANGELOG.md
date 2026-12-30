@@ -208,6 +208,10 @@ Unreleased
   check was never reached and pandas raised ``Lengths must match to compare``
   or ``Length of values does not match length of index`` instead.
 
+* Fix: matching missing row index labels (``NaN``, ``NaT`` and ``pd.NA``) in ``X``
+  and ``y`` no longer trigger an input alignment error. Inputs with differing
+  row labels or order are still rejected.
+
 * Fix: ``TargetEncoder`` no longer applies a second round of target smoothing when a
   hierarchy level is a one-to-one relabeling of the encoded column whose category
   ordering differs (e.g. an ordered categorical alias). Encoded values for such
