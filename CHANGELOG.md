@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: ``OneHotEncoder`` now reserves unencoded passthrough column names when
+  generating dummy and unknown-indicator column names, avoiding
+  ``ValueError: cannot reindex on an axis with duplicate labels`` in both
+  ``use_cat_names=True`` and ``use_cat_names=False`` modes.
+
 * Fix: ``GLMMEncoder`` no longer raises ``ValueError: Cannot predict random effects
   from singular covariance structure`` for a regression target when the categories of
   a column do not differ more than expected by chance. The column now encodes to 0.
