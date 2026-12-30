@@ -6,6 +6,27 @@ Unreleased
   filled with the integer, as if they were unknown labels. Unknown labels
   still get the integer.
 
+* Fix: ``GLMMEncoder`` no longer raises ``ValueError: Cannot predict random effects
+  from singular covariance structure`` for a regression target when the categories of
+  a column do not differ more than expected by chance. The column now encodes to 0.
+
+* Fix: ``CatBoostEncoder`` and ``LeaveOneOutEncoder`` no longer raise ``TypeError``
+  on pandas 3 when none of the categories in a nullable integer or boolean column
+  were seen in ``fit``, for example when predicting a single row with a new ID. The
+  encoded columns are now always ``float64``, as in the other target encoders.
+* Fix: missing datetime, timedelta and period values are no longer encoded as an
+  unknown category when every value in the transformed batch is missing, for
+  example when a single row is scored. ``CountEncoder``, ``OrdinalEncoder`` and
+  the encoders that use it returned a different encoding than for the same row in
+  a larger batch, and ``handle_unknown='error'`` raised.
+* Fix: the ``independent`` model of ``JamesSteinEncoder`` (the default) now shrinks
+  categories with a single observation, or with a few equal ones. Their variance
+  was taken as 0, so they were encoded as their own target. The variance within
+  the categories is now pooled, and the variance between the categories gives less
+  weight to rare ones. Before, many rare categories could hide the differences
+  between the frequent ones. The fitted output values change for every user of the
+  default model.
+
 * Test: restore ``test_drop_invariant_per_class`` regression coverage for
   ``PolynomialWrapper``, ensuring columns that are invariant for only some of
   the binary targets are dropped per class while unencoded columns and exact
@@ -55,6 +76,8 @@ Unreleased
 * Fix: ``PolynomialWrapper`` now works with ``SummaryEncoder`` and with encoders
   that use ``composite_cols``. It selected the encoded columns by their input
   names, which these encoders don't keep, and raised a ``KeyError``.
+* Fix: ``PolynomialWrapper`` passes columns that were not present at fit time
+  through unchanged again. They were encoded like features, once per class.
 * Fix: ``JamesSteinEncoder(model='binary')`` now always finds the spread of the
   log-odds ratios between categories. The search could stop at its starting
   point, mostly with many categories. Every category was then encoded close to
@@ -263,6 +286,17 @@ Unreleased
 * Fix: ``BaseNEncoder`` now validates ``base`` as a positive integer,
   raising a clear ``ValueError`` for invalid values instead of failing
   later with a cryptic error.
+* Fix: ``HashingEncoder`` hashes the labels of integer columns the same way whether or
+  not the batch has missing values. A missing value in a nullable integer or integer
+  categorical column turned the others into floats, so ``1`` was hashed as ``1.0`` and a
+  row could get a different encoding on its own than in a batch. Integers above 2**53
+  could also be rounded to the same label. Encodings of such columns change in batches
+  with missing values; models trained on them should be refitted.
+
+* Fix: ``BinaryEncoder``, ``GrayEncoder`` and ``BaseNEncoder`` no longer count
+  the reserved missing-value code as a category when ``handle_missing`` is
+  ``'return_nan'`` or ``'error'``. It could add an output column that was always
+  zero, for example three columns instead of two for three categories.
 
 v.2.13.0
 =

@@ -171,7 +171,9 @@ class CountEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
             # NaN produced by handle_missing='return_nan' is not an unknown label
             missing = labels.isna()
             unknown = util.get_unknown_categories_mask(labels, self.mapping[col].index)
-            X[col] = labels.map(self.mapping[col])
+            X[col] = util.map_missing(
+                labels.map(self.mapping[col]), missing, self.mapping[col]
+            )
             if self._handle_missing[col] != 'return_nan':
                 # missing values are only unknown when the fitted map has no NaN key
                 unknown = unknown | (missing & X[col].isna())
