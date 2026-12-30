@@ -1,14 +1,14 @@
 Unreleased
 ==========
 
+* Fix: ``GLMMEncoder`` no longer raises ``ValueError: Cannot predict random effects
+  from singular covariance structure`` for a regression target when the categories of
+  a column do not differ more than expected by chance. The column now encodes to 0.
+
 * Fix: ``NestedCVWrapper`` keeps the same reference class and column order across
   folds when wrapping ``PolynomialWrapper``. Previously, a column could represent
   different classes in different folds. A training fold missing a class now raises
   ``ValueError``.
-
-* Fix: ``GLMMEncoder`` no longer raises ``ValueError: Cannot predict random effects
-  from singular covariance structure`` for a regression target when the categories of
-  a column do not differ more than expected by chance. The column now encodes to 0.
 
 * Fix: ``CatBoostEncoder`` and ``LeaveOneOutEncoder`` no longer raise ``TypeError``
   on pandas 3 when none of the categories in a nullable integer or boolean column
