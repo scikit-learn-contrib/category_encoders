@@ -278,6 +278,10 @@ Unreleased
   dictionary hierarchies. Fitting on NumPy arrays or DataFrames with integer
   column names previously raised ``KeyError``.
 
+* Fix: ``TargetEncoder`` now matches dataframe hierarchy columns to the full
+  feature name. Features that share a prefix (such as ``foo`` and ``foo_bar``)
+  no longer pick up each other's hierarchy columns or raise a ``ValueError``.
+
 * Fix: ``BaseNEncoder`` now validates ``base`` as a positive integer,
   raising a clear ``ValueError`` for invalid values instead of failing
   later with a cryptic error.
