@@ -361,7 +361,10 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
         odds = np.exp(-z.abs())
         small = odds / (1 + odds)
         large = 1 - small
-        return prior * small.where(z >= 0, large) + stats['mean'] * large.where(z >= 0, small)
+        mean = stats['mean']
+        blended = prior * small.where(z >= 0, large) + mean * large.where(z >= 0, small)
+        # A one-bit rounding difference can make drop_invariant keep a constant column.
+        return blended.where(mean.ne(prior).fillna(True), mean)
 
     def _generate_inverted_hierarchy(self) -> tuple[dict | pd.DataFrame | None, dict]:
         if isinstance(self.hierarchy, (dict, pd.DataFrame)) and self.cols is None:
