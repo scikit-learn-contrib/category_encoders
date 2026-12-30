@@ -1,6 +1,9 @@
 Unreleased
 ==========
 
+* Fix: ``TargetEncoder`` retains small smoothing contributions from the global or
+  parent prior when a large category has a zero target mean.
+
 * Fix: ``GLMMEncoder`` no longer raises ``ValueError: Cannot predict random effects
   from singular covariance structure`` for a regression target when the categories of
   a column do not differ more than expected by chance. The column now encodes to 0.
