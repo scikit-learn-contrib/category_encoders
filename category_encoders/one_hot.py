@@ -188,7 +188,10 @@ class OneHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
         ]
         """
         mapping = []
-        found_column_names: set[str] = set()
+        fitted_cols = getattr(self, 'feature_names_in_', None)
+        found_column_names: set[str] = (
+            set(fitted_cols).difference(self.cols or ()) if fitted_cols is not None else set()
+        )
 
         for switch in self.ordinal_encoder.mapping:
             col = switch.get('col')
@@ -210,20 +213,14 @@ class OneHotEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                     # but do add the index to the end
                     append_nan_to_index = class_
                     continue
-                if self.use_cat_names:
-                    n_col_name = util.get_unique_column_name(
-                        f'{col}_{cat_name}', found_column_names
-                    )
-                else:
-                    n_col_name = f'{col}_{class_}'
+                raw_name = f'{col}_{cat_name}' if self.use_cat_names else f'{col}_{class_}'
+                n_col_name = util.get_unique_column_name(raw_name, found_column_names)
 
                 index.append(class_)
                 new_columns.append(n_col_name)
 
             if self.handle_unknown == 'indicator':
-                n_col_name = f'{col}_-1'
-                if self.use_cat_names:
-                    n_col_name = util.get_unique_column_name(n_col_name, found_column_names)
+                n_col_name = util.get_unique_column_name(f'{col}_-1', found_column_names)
                 new_columns.append(n_col_name)
                 index.append(util.UNKNOWN_SENTINEL)
 
