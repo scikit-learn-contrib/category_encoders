@@ -7,7 +7,6 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from scipy.special import expit
 
 import category_encoders.utils as util
 from category_encoders.ordinal import OrdinalEncoder
@@ -311,19 +310,14 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
 
                     for col_hier, child in pairwise([*levels, col]):
                         stats_hier = y.groupby(X[col_hier]).agg(['count', 'mean'])
-                        smoove_hier = self._weighting(stats_hier['count'])
-                        scalar_hier = (
-                            scalar * (1 - smoove_hier) + stats_hier['mean'] * smoove_hier
-                        )
+                        scalar_hier = self._smooth(stats_hier, scalar)
                         # key the parent prior by child ordinal code (codes need not follow
                         # row order); a child seen under several parents in a columnwise
                         # hierarchy gets the mean prior over its rows
                         scalar = X[col_hier].map(scalar_hier).groupby(X[child]).mean()
 
                 stats = y.groupby(X[col]).agg(['count', 'mean'])
-                smoove = self._weighting(stats['count'])
-
-                smoothing = scalar * (1 - smoove) + stats['mean'] * smoove
+                smoothing = self._smooth(stats, scalar)
 
                 smoothing = util.finalize_encoding_mapping(
                     smoothing, values, self.handle_unknown, self.handle_missing, prior
@@ -359,10 +353,18 @@ class TargetEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
 
         return X
 
-    def _weighting(self, n: int) -> float:
-        # monotonically increasing function of n bounded between 0 and 1
-        # sigmoid in this case, using scipy.expit for numerical stability
-        return expit((n - self.min_samples_leaf) / self.smoothing)
+    def _smooth(self, stats: pd.DataFrame, prior: float | pd.Series) -> pd.Series:
+        """Blend each category mean with its global or parent prior."""
+        z = (stats['count'] - self.min_samples_leaf) / self.smoothing
+        # Compute the smaller sigmoid weight directly. Subtracting a weight
+        # that rounded to one would erase the other contribution entirely.
+        odds = np.exp(-z.abs())
+        small = odds / (1 + odds)
+        large = 1 - small
+        mean = stats['mean']
+        blended = prior * small.where(z >= 0, large) + mean * large.where(z >= 0, small)
+        # A one-bit rounding difference can make drop_invariant keep a constant column.
+        return blended.where(mean.ne(prior).fillna(True), mean)
 
     def _generate_inverted_hierarchy(self) -> tuple[dict | pd.DataFrame | None, dict]:
         if isinstance(self.hierarchy, (dict, pd.DataFrame)) and self.cols is None:

@@ -114,6 +114,43 @@ class TestTargetEncoder(TestCase):
                 actual = encoder.fit(train, y).transform(test)
                 np.testing.assert_allclose(actual['group'], expected['group'])
 
+    def test_small_prior_weight_for_zero_rate_category(self):
+        """A category with no positives still receives a share of the global rate."""
+        X = pd.DataFrame({'group': ['a'] * 400 + ['b'] * 400})
+        y = [0] * 400 + [1] * 400
+        encoded = encoders.TargetEncoder(cols=['group']).fit_transform(X, y)
+
+        expected = 0.5 / (1 + np.exp(38.0))
+        np.testing.assert_allclose(encoded['group'][:400], expected, atol=0)
+
+    def test_small_prior_weight_at_parent_level(self):
+        """Pass a small nonzero parent rate through to both child categories."""
+        X = pd.DataFrame({'city': ['a'] * 200 + ['b'] * 200 + ['c'] * 400})
+        hierarchy = {'city': {'north': ('a', 'b'), 'south': 'c'}}
+        y = [0] * 400 + [1] * 400
+        encoder = encoders.TargetEncoder(cols=['city'], hierarchy=hierarchy)
+        encoded = encoder.fit_transform(X, y)
+
+        parent = 0.5 / (1 + np.exp(38.0))
+        expected = parent / (1 + np.exp(18.0))
+        np.testing.assert_allclose(encoded['city'][:400], expected, atol=0)
+
+    def test_equal_rates_remain_invariant_with_different_counts(self):
+        """Rounding the blend must not make an invariant feature survive fitting."""
+        X = pd.DataFrame({'group': ['a'] * 15 + ['b'] * 3})
+        y = [0, 0, 1] * 6
+        encoder = encoders.TargetEncoder(cols=['group'], drop_invariant=True)
+        self.assertEqual(encoder.fit_transform(X, y).shape, (18, 0))
+
+    def test_equal_parent_and_child_rates_are_exact(self):
+        """Every parent and child has the same rate as the global prior."""
+        X = pd.DataFrame({'city': ['a'] * 9 + ['b'] * 6 + ['c'] * 3})
+        hierarchy = {'city': {'north': ('a', 'b'), 'south': 'c'}}
+        y = [0, 0, 1] * 6
+        encoder = encoders.TargetEncoder(cols=['city'], hierarchy=hierarchy)
+        encoded = encoder.fit_transform(X, y)
+        np.testing.assert_array_equal(encoded['city'], 1 / 3)
+
     def test_row_list_preserves_distinct_target_means(self):
         """A row list must not cast later targets to the precision of its first value."""
         train = pd.DataFrame({'region': ['north', 'north', 'south', 'south']})
