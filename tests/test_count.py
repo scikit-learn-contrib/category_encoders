@@ -213,9 +213,12 @@ class TestCountEncoder(TestCase):
         out = enc.transform(X_t)
 
         self.assertIn('none', enc._handle_unknown)
-        self.assertTrue(pd.Series([6, 5, 3, -1]).isin(out['none']).all())
+        # `X_t` has no unknown labels, so the fill value is not used and the
+        # missing values stay NaN.
+        self.assertTrue(pd.Series([6, 5, 3]).isin(out['none']).all())
+        self.assertFalse((out['none'] == -1).any())
         self.assertTrue(out['none'].unique().shape == (4,))
-        self.assertTrue(out['none'].isna().sum() == 0)
+        self.assertTrue(out['none'].isna().sum() == 3)
         self.assertTrue(pd.Series([3, 6, 7]).isin(out['na_categorical']).all())
         self.assertTrue(out['na_categorical'].unique().shape == (4,))
         self.assertTrue(out['na_categorical'].isna().sum() == 3)
@@ -452,6 +455,28 @@ class TestCountEncoder(TestCase):
         out = enc.transform(pd.DataFrame({'col': ['a', np.nan, 'unseen']}))
         pd.testing.assert_series_equal(
             out['col'], pd.Series([2.0, np.nan, 0.0], name='col'), check_dtype=False
+        )
+
+    def test_handle_missing_return_nan_with_handle_unknown_int(self):
+        """Unknown labels get the fill value while missing values stay NaN."""
+        X_fit = pd.DataFrame({'col': ['a', 'a', 'b', np.nan]})
+        enc = encoders.CountEncoder(handle_unknown=-1, handle_missing='return_nan')
+        enc.fit(X_fit)
+
+        out = enc.transform(pd.DataFrame({'col': ['a', np.nan, 'unseen']}))
+        pd.testing.assert_series_equal(
+            out['col'], pd.Series([2.0, np.nan, -1.0], name='col'), check_dtype=False
+        )
+
+    def test_handle_missing_value_with_handle_unknown_int(self):
+        """Missing values that were not seen at fit time are unknown and get the fill value."""
+        X_fit = pd.DataFrame({'col': ['a', 'a', 'b']})
+        enc = encoders.CountEncoder(handle_unknown=-1, handle_missing='value')
+        enc.fit(X_fit)
+
+        out = enc.transform(pd.DataFrame({'col': ['a', np.nan, 'unseen']}))
+        pd.testing.assert_series_equal(
+            out['col'], pd.Series([2.0, -1.0, -1.0], name='col'), check_dtype=False
         )
 
     def test_large_int_labels_are_not_merged(self):
