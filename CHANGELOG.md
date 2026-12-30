@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``LeaveOneOutEncoder`` now sums integer targets before converting
+  to floating point for the global mean. Rounding individual targets above
+  2**53 could give singleton and unseen categories an incorrect fallback.
+
 * Fix: ``GLMMEncoder`` no longer raises ``ValueError: Cannot predict random effects
   from singular covariance structure`` for a regression target when the categories of
   a column do not differ more than expected by chance. The column now encodes to 0.
