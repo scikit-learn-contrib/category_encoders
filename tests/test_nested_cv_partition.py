@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from category_encoders import LeaveOneOutEncoder
-from category_encoders.wrapper import NestedCVWrapper
+from category_encoders.wrapper import NestedCVWrapper, PolynomialWrapper
 from sklearn.model_selection import (
     GroupKFold,
     KFold,
@@ -156,6 +156,43 @@ def test_array_output_preserves_fold_means_and_row_order(data, array_input):
     np.testing.assert_allclose(train_out[:, 0].astype(float), expected)
     np.testing.assert_array_equal(train_out[:, 1], X['row'])
     np.testing.assert_array_equal(test_out, encoder.fit(features, y).transform(features))
+
+
+@pytest.mark.parametrize('return_df', [True, False])
+def test_polynomial_wrapper_keeps_reference_class_across_folds(return_df):
+    """The first training label changes between folds, but the encoded class must not."""
+    X = pd.DataFrame({'cat': ['a'] * 6})
+    y = [1, 0, 0, 0, 1, 1]
+    encoder = PolynomialWrapper(LeaveOneOutEncoder(return_df=return_df))
+    wrapper = NestedCVWrapper(encoder, cv=KFold(2))
+
+    train, test = wrapper.fit_transform(X, y, X_test=X.iloc[:1])
+
+    if return_df:
+        assert list(train.columns) == list(test.columns) == ['cat_0']
+    np.testing.assert_allclose(train, [[1 / 3]] * 3 + [[2 / 3]] * 3)
+    np.testing.assert_allclose(test, [[0.5]])
+
+
+def test_polynomial_wrapper_respects_ordered_classes():
+    """An explicit class order takes precedence over the order of appearance."""
+    X = pd.DataFrame({'cat': ['a'] * 8})
+    y = pd.Categorical(list('abcccbba'), categories=list('cabd'), ordered=True)
+    wrapper = NestedCVWrapper(PolynomialWrapper(LeaveOneOutEncoder()), cv=KFold(2))
+
+    train = wrapper.fit_transform(X, y)
+
+    assert list(train.columns) == ['cat_a', 'cat_b']
+    np.testing.assert_allclose(train, [[0.25, 0.5]] * 4 + [[0.25, 0.25]] * 4)
+
+
+def test_polynomial_wrapper_rejects_missing_class_in_fold():
+    """Folds with different pairs of classes cannot share one output column."""
+    X = pd.DataFrame({'cat': ['a'] * 6})
+    wrapper = NestedCVWrapper(PolynomialWrapper(LeaveOneOutEncoder()), cv=KFold(2))
+
+    with pytest.raises(ValueError, match='every class'):
+        wrapper.fit_transform(X, [0, 1, 1, 0, 2, 2])
 
 
 @pytest.mark.parametrize('return_df', [True, False])
