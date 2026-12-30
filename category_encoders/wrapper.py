@@ -221,6 +221,7 @@ class NestedCVWrapper(BaseEstimator, TransformerMixin):
         Train and test rows must be disjoint within each split. Test folds
         must include every input row exactly once. Splitters with missing or
         repeated test rows, such as TimeSeriesSplit or RepeatedKFold, are not supported.
+        With PolynomialWrapper, every training fold must contain every class.
 
     shuffle: boolean, optional
         whether to shuffle each classes samples before splitting into batches.
@@ -348,6 +349,16 @@ class NestedCVWrapper(BaseEstimator, TransformerMixin):
                     'NestedCVWrapper: train and test rows must be disjoint within each split.'
                 )
             held_out[test] = False
+
+        # PolynomialWrapper drops the first class. Keep its identity and the order
+        # of the remaining classes fixed even when a fold starts with a different label.
+        if isinstance(self.feature_encoder, PolynomialWrapper):
+            n_classes = y.nunique()
+            if any(y.iloc[train].nunique() != n_classes for train, _ in splits):
+                raise ValueError('PolynomialWrapper requires every class in every training fold.')
+            if not (utils.is_category(y.dtype) and y.cat.ordered):
+                classes = list(y.dropna().unique())
+                y = y.astype(pd.CategoricalDtype(categories=classes, ordered=True))
 
         # Get out-of-fold encoding for the training data
         folds = []
