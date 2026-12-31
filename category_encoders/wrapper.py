@@ -105,6 +105,8 @@ class PolynomialWrapper(BaseEstimator, TransformerMixin):
             use_cat_names=True,
         )
         labels = self.label_encoder.fit_transform(y)
+        if labels.shape[1] < 2:
+            raise ValueError('PolynomialWrapper requires at least two classes in y.')
         labels.columns = [column[7:] for column in labels.columns]
         labels = labels.iloc[:, 1:]  # drop one label
 
