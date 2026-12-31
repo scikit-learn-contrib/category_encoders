@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+* Fix: ``LeaveOneOutEncoder`` and ``CatBoostEncoder`` now retain the fitted target
+  statistics when scoring a batch of only missing datetime, timedelta or period
+  categories. A single missing date could previously produce NaN.
+
 * Fix: ``GLMMEncoder`` no longer raises ``ValueError: Cannot predict random effects
   from singular covariance structure`` for a regression target when the categories of
   a column do not differ more than expected by chance. The column now encodes to 0.

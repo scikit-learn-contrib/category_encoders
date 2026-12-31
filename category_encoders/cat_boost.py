@@ -206,7 +206,7 @@ class CatBoostEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
                 level_means = (
                     (colmap['sum'] + self._mean * self.a) / (colmap['count'] + self.a)
                 ).where(level_notunique, self._mean)
-                X[col] = X[col].map(level_means)
+                X[col] = util.map_missing(X[col].map(level_means), is_nan, level_means)
             else:
                 # Simulation of CatBoost implementation, which calculates leave-one-out on the fly.
                 # The nice thing about this is that it helps to prevent overfitting. The bad thing

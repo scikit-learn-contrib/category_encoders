@@ -567,6 +567,28 @@ def test_missing_datetimes_encode_the_same_without_other_rows(encoder_name):
     pd.testing.assert_frame_equal(result, expected, check_dtype=False)
 
 
+@pytest.mark.parametrize('encoder_name', ['LeaveOneOutEncoder', 'CatBoostEncoder'])
+@pytest.mark.parametrize('kind', ['datetime', 'datetime_tz', 'period', 'timedelta'])
+def test_missing_time_category_keeps_target_statistics(encoder_name, kind):
+    """Scoring only missing time categories must still find the fitted statistics."""
+    dates = pd.Series(pd.to_datetime(['2024-01-01', None, None, '2024-01-01']))
+    values = {
+        'datetime': dates,
+        'datetime_tz': dates.dt.tz_localize('UTC'),
+        'period': dates.dt.to_period('D'),
+        'timedelta': dates - dates.iloc[0],
+    }
+    X = pd.DataFrame({'date': values[kind].astype('category')})
+    y = pd.Series([0, 1, 1, 0])
+    encoder = encoder_class(encoder_name)(cols=['date'], handle_unknown='error').fit(X, y)
+
+    missing = X.iloc[[1]]
+    expected = 1.0 if encoder_name == 'LeaveOneOutEncoder' else 2.5 / 3
+    assert encoder.transform(missing).iloc[0, 0] == pytest.approx(expected)
+    if encoder_name == 'LeaveOneOutEncoder':
+        assert encoder.transform(missing, y.iloc[[1]]).iloc[0, 0] == 1.0
+
+
 def test_hashing_missing_markers_map_to_all_zero_row():
     """HashingEncoder sends every missing marker to the same all-zero row.
 
