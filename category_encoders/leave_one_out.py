@@ -203,15 +203,15 @@ class LeaveOneOutEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
                 y is None
             ):  # Replace level with its mean target; if level occurs only once, use global mean
                 level_means = (colmap['sum'] / colmap['count']).where(level_notunique, self._mean)
-                X[col] = X[col].map(level_means)
+                X[col] = util.map_missing(X[col].map(level_means), is_nan, level_means)
             else:  # Replace level with its mean target, calculated excluding this row's target
                 # The y (target) mean for this level is normally just the sum/count;
                 # excluding this row's y, it's (sum - y) / (count - 1)
-                level_means = (X[col].map(colmap['sum']) - y) / (X[col].map(colmap['count']) - 1)
-                # The 'where' fills in singleton levels (count = 1 -> div by 0) with the global mean
-                X[col] = level_means.where(
-                    X[col].map(colmap['count'][level_notunique]).notna(), self._mean
-                )
+                sums = util.map_missing(X[col].map(colmap['sum']), is_nan, colmap['sum'])
+                counts = util.map_missing(X[col].map(colmap['count']), is_nan, colmap['count'])
+                level_means = (sums - y) / (counts - 1)
+                # Singleton levels have no other target to average.
+                X[col] = level_means.where(counts > 1, self._mean)
 
             # On pandas 3, a nullable column keeps its dtype if no category is known, and
             # an integer or boolean column can't hold the mean
