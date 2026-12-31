@@ -174,6 +174,20 @@ def test_polynomial_wrapper_keeps_reference_class_across_folds(return_df):
     np.testing.assert_allclose(test, [[0.5]])
 
 
+def test_polynomial_wrapper_keeps_numpy_class_columns_aligned():
+    """Both folds drop a, but the remaining classes appear in opposite orders."""
+    X = pd.DataFrame({'cat': ['x'] * 10})
+    y = list('abbbcaccab')
+    encoder = PolynomialWrapper(LeaveOneOutEncoder(return_df=False))
+    wrapper = NestedCVWrapper(encoder, cv=KFold(2))
+
+    train, test = wrapper.fit_transform(X, y, X_test=X.iloc[:1])
+
+    # Columns must represent b and c in that order, even without DataFrame labels.
+    np.testing.assert_allclose(train, [[0.2, 0.4]] * 5 + [[0.6, 0.2]] * 5)
+    np.testing.assert_allclose(test, [[0.4, 0.3]])
+
+
 def test_polynomial_wrapper_respects_ordered_classes():
     """An explicit class order takes precedence over the order of appearance."""
     X = pd.DataFrame({'cat': ['a'] * 8})
