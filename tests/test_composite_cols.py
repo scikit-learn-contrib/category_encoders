@@ -5,6 +5,7 @@ from unittest import TestCase
 import category_encoders as encoders
 import numpy as np
 import pandas as pd
+import pytest
 
 
 def make_dataset(with_missing: bool = False) -> tuple[pd.DataFrame, pd.Series]:
@@ -216,3 +217,44 @@ class TestCompositeCols(TestCase):
         ordinal.composite_cols = [('product', 'color')]  # not exposed on unsupervised inits
         with self.assertRaises(ValueError):
             ordinal.fit(X, y)
+
+
+@pytest.mark.parametrize(
+    'encoder_cls',
+    [
+        encoders.TargetEncoder,
+        encoders.MEstimateEncoder,
+        encoders.WOEEncoder,
+        encoders.JamesSteinEncoder,
+        encoders.LeaveOneOutEncoder,
+        encoders.CatBoostEncoder,
+        encoders.QuantileEncoder,
+    ],
+)
+@pytest.mark.parametrize('handle_unknown,drop_invariant', [('error', False), ('value', True)])
+def test_composites_with_rare_members(encoder_cls, handle_unknown, drop_invariant):
+    """The fit-time transform must build composites before grouping rare members."""
+    # Each pair occurs twice, so none of the pairs are grouped. Each member
+    # has two rare levels that are grouped, leaving only the pair predictive.
+    X = pd.DataFrame(
+        {
+            'product': ['phone'] * 4 + ['laptop'] * 2 + ['tablet'] * 2,
+            'color': ['red'] * 2 + ['blue'] * 2 + ['black'] * 4,
+        }
+    )
+    y = pd.Series([0, 0, 1, 1, 0, 0, 1, 1])
+    members = ('product', 'color')
+    params = {
+        'min_group_size': 3,
+        'handle_unknown': handle_unknown,
+        'drop_invariant': drop_invariant,
+    }
+    manual = concat_manually(X, members)
+    expected = encoder_cls(**params).fit(manual, y).transform(manual)
+    encoder = encoder_cls(composite_cols=[members], keep_components=True, **params)
+    result = encoder.fit(X, y).transform(X)
+
+    assert 'product|color' in result
+    assert result['product|color'].nunique() == 2
+    pd.testing.assert_frame_equal(result, expected)
+    np.testing.assert_array_equal(encoder.get_feature_names_out(), expected.columns)
