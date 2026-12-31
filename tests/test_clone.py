@@ -112,3 +112,32 @@ class TestCloneContract(TestCase):
             PreFittedClassifier(encoder=encoder), data[['A']], data['B'], cv=2
         )
         assert len(predictions) == len(data)
+
+
+@pytest.mark.parametrize('encoder_cls', [ce.OneHotEncoder, ce.OrdinalEncoder, ce.SummaryEncoder])
+@pytest.mark.parametrize('cols', [None, 'all', ['a']])
+def test_clone_reselects_columns(encoder_cls, cols):
+    """A clone should select columns just like a fresh encoder on its own data."""
+    original = pd.DataFrame({'a': ['x', 'y', 'x'], 'b': [1, 2, 3]})
+    new = pd.DataFrame({'a': [1, 2, 3], 'b': ['x', 'y', 'x'], 'c': [3, 2, 1]})
+    y = [0, 1, 0]
+    fitted = encoder_cls(cols=cols).fit(original, y)
+    selected = fitted.cols.copy()
+
+    actual = clone(fitted).fit_transform(new, y)
+    expected = encoder_cls(cols=cols).fit_transform(new, y)
+
+    pd.testing.assert_frame_equal(actual, expected)
+    assert fitted.cols == selected
+
+
+def test_clone_excludes_columns_added_by_composite_fit():
+    """Disabling composites on a clone should leave only the explicitly selected columns."""
+    X = pd.DataFrame({'a': ['x', 'y'], 'b': ['u', 'v'], 'c': ['p', 'q']})
+    y = [0, 1]
+    fitted = ce.TargetEncoder(cols=['a'], composite_cols=[('b', 'c')], keep_components=True)
+    fitted.fit(X, y)
+
+    actual = clone(fitted).set_params(composite_cols=None).fit_transform(X, y)
+    expected = ce.TargetEncoder(cols=['a']).fit_transform(X, y)
+    pd.testing.assert_frame_equal(actual, expected)
