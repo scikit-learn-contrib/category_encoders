@@ -243,7 +243,7 @@ class QuantileEncoder(util.SupervisedTransformerMixin, util.BaseEncoder):
 
 
 # todo does not fit in schema since it is an ensemble of other encoders
-class SummaryEncoder(TransformerMixin, BaseEstimator):
+class SummaryEncoder(TransformerMixin, util._ColumnSelectionMixin, BaseEstimator):
     """Summary Encoding for categorical features.
 
     It's an encoder designed for creating richer representations by applying quantile
@@ -367,14 +367,6 @@ class SummaryEncoder(TransformerMixin, BaseEstimator):
         self.quantiles = quantiles
         self.m = m
         self.encoder_list = None
-
-    def set_params(self, **params):
-        """Set parameters and refresh column selection when explicitly changed."""
-        super().set_params(**params)
-        if 'cols' in params:
-            self.use_default_cols = self.cols is None
-            self.use_all_cols = isinstance(self.cols, str) and self.cols.lower() == 'all'
-        return self
 
     def fit(self, X: util.X_type, y: util.y_type) -> SummaryEncoder:
         """Fits the encoder according to X and y by fitting the individual encoders.

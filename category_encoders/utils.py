@@ -922,7 +922,33 @@ def expand_encoded_columns(
     return pd.concat(blocks, axis=1, verify_integrity=True)
 
 
-class BaseEncoder(BaseEstimator):
+class _ColumnSelectionMixin:
+    """Keep the column selection policy separate from the columns resolved by fit."""
+
+    def set_params(self, **params):
+        """Set parameters and refresh column selection when explicitly changed."""
+        super().set_params(**params)
+        if 'cols' in params:
+            self.use_default_cols = self.cols is None
+            self.use_all_cols = isinstance(self.cols, str) and self.cols.lower() == 'all'
+            self._composite_added_cols = []
+        return self
+
+    def __sklearn_clone__(self):
+        """Let the clone resolve automatic selections on its own training data."""
+        cloned = super().__sklearn_clone__()
+        if not hasattr(self, 'feature_names_in_') or 'cols' not in cloned.get_params(deep=False):
+            return cloned
+        if self.use_default_cols:
+            cloned.set_params(cols=None)
+        elif self.use_all_cols:
+            cloned.set_params(cols='all')
+        elif added := getattr(self, '_composite_added_cols', []):
+            cloned.set_params(cols=[col for col in cloned.cols if col not in added])
+        return cloned
+
+
+class BaseEncoder(_ColumnSelectionMixin, BaseEstimator):
     """BaseEstimator class for all encoders.
 
     This follows the sklearn estimator / transformer pattern.
@@ -1062,15 +1088,6 @@ class BaseEncoder(BaseEstimator):
         self.composite_cols = composite_cols
         self.keep_components = keep_components
         self._dim = None
-
-    def set_params(self, **params):
-        """Set parameters and refresh column selection when explicitly changed."""
-        super().set_params(**params)
-        if 'cols' in params:
-            self.use_default_cols = self.cols is None
-            self.use_all_cols = isinstance(self.cols, str) and self.cols.lower() == 'all'
-            self._composite_added_cols = []
-        return self
 
     def fit(self, X: X_type, y: y_type | None = None, **kwargs):
         """Fits the encoder according to X and y.

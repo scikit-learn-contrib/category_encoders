@@ -45,6 +45,11 @@ Unreleased
 * Fix: ``PolynomialWrapper`` returns a NumPy array when the wrapped encoder has
   ``return_df=False``. It raised an ``IndexError`` before.
 
+* Fix: cloning a fitted encoder now preserves automatic column selection and
+  ``cols='all'``. On refit, the clone used to encode the columns selected by the
+  original fit, even when the input columns or their types changed. Columns
+  added by ``composite_cols`` are also selected again at fit time.
+
 * Fix: cloning a fitted ``OrdinalEncoder`` no longer carries over the learned
   mapping. The clone took it for a supplied mapping and never refit, so
   cross-validating a pipeline that had been fitted before encoded categories
