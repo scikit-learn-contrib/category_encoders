@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+* Fix: with ``composite_cols`` and ``min_group_size``, supervised encoders no
+  longer rebuild combinations from grouped labels during ``fit``. This could
+  raise an unknown-category error on the training data or cause
+  ``drop_invariant=True`` to discard a predictive column.
+
 * Fix: ``GLMMEncoder`` no longer raises ``ValueError: Cannot predict random effects
   from singular covariance structure`` for a regression target when the categories of
   a column do not differ more than expected by chance. The column now encodes to 0.

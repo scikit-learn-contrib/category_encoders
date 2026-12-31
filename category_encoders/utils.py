@@ -1108,6 +1108,7 @@ class BaseEncoder(BaseEstimator):
 
         self._dim = X.shape[1]
         self._determine_fit_columns(X)
+        X_original = X
         X = self._apply_composite_cols(X)
 
         if not set(self.cols).issubset(X.columns):
@@ -1145,7 +1146,9 @@ class BaseEncoder(BaseEstimator):
         prev_output_config = getattr(self, '_sklearn_output_config', None)
         self._sklearn_output_config = {'transform': 'default'}
         try:
-            X_transformed = self.transform(X, override_return_df=True)
+            # Transform builds composites before grouping rare labels. Rebuilding
+            # them from already grouped members can create unseen combinations.
+            X_transformed = self.transform(X_original, override_return_df=True)
         finally:
             if prev_output_config is None:
                 del self._sklearn_output_config
@@ -1556,9 +1559,8 @@ class BaseEncoder(BaseEstimator):
     def _add_composite_columns(self, X: pd.DataFrame) -> pd.DataFrame:
         """Rebuild the synthetic composite columns on the transform input.
 
-        Synthetic columns are always derived from the member columns, so transform
-        cannot drift from fit; a frame that already carries them (the fit-time frame)
-        gets them rebuilt in place at the end of the column list.
+        Always derive composites from their members, even when the input
+        already contains columns with the composite names.
         """
         if not self.composite_members_:
             return X
