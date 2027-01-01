@@ -331,7 +331,11 @@ class JamesSteinEncoder( util.SupervisedTransformerMixin,util.BaseEncoder):
             if SSE > 0:  # We have to avoid division by zero
                 B = ((len(stats['count']) - 3) * variance) / SSE
                 B = B.clip(0, 1)
-                estimate = prior + (1 - B) * (stats['mean'] - prior)
+                # With no shrinkage, centering can erase small group means.
+                if B == 0:
+                    estimate = stats['mean'].copy()
+                else:
+                    estimate = prior + (1 - B) * (stats['mean'] - prior)
             else:
                 estimate = stats['mean']
 
