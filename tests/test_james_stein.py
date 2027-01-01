@@ -11,6 +11,14 @@ import scipy
 class TestJamesSteinEncoder(TestCase):
     """Unit tests for the James-Stein encoder."""
 
+    def test_pooled_zero_shrinkage_preserves_small_means(self):
+        """Three groups give a zero shrinkage factor, regardless of scale."""
+        x = pd.DataFrame({'kind': list('aabbcc')})
+        y = pd.Series([1.0, 1.0, 2.0, 2.0, 2.0**60, 2.0**60])
+        enc = encoders.JamesSteinEncoder(cols=['kind'], model='pooled')
+        observed = enc.fit(x, y).transform(x)['kind']
+        np.testing.assert_array_equal(observed, y)
+
     def test_small_samples_independent(self):
         """Test the James-Stein encoder with small samples."""
         X = np.array(['a', 'b', 'b'])
