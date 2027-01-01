@@ -1,6 +1,14 @@
 Unreleased
 ==========
 
+* Fix: ``HashingEncoder`` hashes a float that holds a whole number as its integer
+  form, so ``1.0`` and ``1`` get the same hash. pandas stores an integer column as
+  floats when a value is missing, for example after ``read_csv``, so the same ID
+  was hashed as ``'1.0'`` in such a batch and as ``'1'`` in a batch without missing
+  values. A model trained on one saw other features when scoring the other.
+  Encodings of float columns with whole numbers change; models trained on them
+  should be refitted.
+
 * Fix: ``GLMMEncoder`` no longer raises ``ValueError: Cannot predict random effects
   from singular covariance structure`` for a regression target when the categories of
   a column do not differ more than expected by chance. The column now encodes to 0.
