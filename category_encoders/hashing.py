@@ -274,6 +274,10 @@ class HashingEncoder( util.UnsupervisedTransformerMixin,util.BaseEncoder):
                 # still hashed normally. pd.isna returns an array for list-like
                 # cells, so only scalars are checked.
                 if not (pd.api.types.is_scalar(val) and pd.isna(val)):
+                    if isinstance(val, (float, np.floating)) and float(val).is_integer():
+                        # an integer label stored as a float (e.g. upcast by a missing
+                        # value) must get the hash of its integer form: '1', not '1.0'
+                        val = int(val)
                     hasher = hasher_constructor()
                     # Computes an integer index from the hasher digest. The endianness is
                     # "big" as the code used to read:

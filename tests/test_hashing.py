@@ -60,6 +60,22 @@ def test_integer_labels_do_not_depend_on_missing_values_in_the_batch(dtype, max_
     assert not result.iloc[3].any()
 
 
+@pytest.mark.parametrize('max_process', [1, 2])
+def test_integer_labels_in_float_columns_are_hashed_as_integers(max_process):
+    """Integers stored as floats, as pandas does when a value is missing, hash as integers."""
+    X = pd.DataFrame({'zip': [10001.0, 10002.0, np.nan, 2.5]})
+    encoder = encoders.HashingEncoder(cols=['zip'], n_components=32, max_process=max_process)
+    encoder.fit(X)
+
+    result = encoder.transform(X)
+
+    plain = encoder.transform(pd.DataFrame({'zip': [10001, 10002]}))
+    assert_frame_equal(result.iloc[:2], plain)
+    assert not result.iloc[2].any()
+    bucket = int(hashlib.md5(b'2.5').hexdigest(), 16) % 32
+    assert result.iloc[3].tolist() == [int(i == bucket) for i in range(32)]
+
+
 def test_large_integer_labels_with_missing_values_are_hashed_exactly():
     """Neighbouring integers above 2**53 are the same number once they are floats."""
     X = pd.DataFrame({'id': pd.array([2**60, 2**60 + 1, None], dtype='Int64')})
